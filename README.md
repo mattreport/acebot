@@ -64,6 +64,7 @@ The camera, shooter and tilt controls are hidden until you tick the box in Setup
 
 - **Radar:** the head sweeps while you're not driving forward. Dots are echoes, out to 2 metres.
 - **Auto-brake:** slows down, then stops at the distance you set. It looks straight ahead only, so it can't protect sliding, spinning or reversing. Soft, thin or angled things can be missed.
+- **Follow me:** the head tracks the nearest thing within 70 cm, and the car turns to face it, then keeps roughly 12 to 27 cm away. It can't tell a person from a chair, so start it in open space with you closest. If it swings past you or turns too little, change `FOLLOW_MS_PER_DEG` in the car program.
 - **Line sensor:** save a reading over floor and over tape, and line following uses those instead of a fixed cutoff.
 - **Edge guard:** save a reading with the car lifted, and it stops when the floor disappears. It's off each time you connect. Don't rely on it on tables or stairs.
 - **Cat:** when idle, it looks around, stares at the nearest thing, and chirps if you get close. It never moves the wheels.

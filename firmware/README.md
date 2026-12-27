@@ -24,6 +24,8 @@ You need `esptool`, from Espressif. On Arch, run `sudo pacman -S esptool`. Elsew
 
 "Permission denied" on Linux means your user can't open the port. On Arch, run `sudo usermod -aG uucp $USER`. On Ubuntu or Debian, the group is `dialout`. Then log out and back in.
 
+To update later, run `git pull` and repeat step 4. You don't need a new backup.
+
 ## Go back
 
     esptool --port /dev/ttyUSB0 --baud 115200 write-flash 0 stock-backup.bin
@@ -32,7 +34,7 @@ Without a backup, load "App Control" again from ACECode.
 
 ## First checks, wheels off the ground
 
-1. Connect the app. Setup should say "Running acebot 2.0".
+1. Connect the app. Setup should say "Running acebot 2.1".
 2. Try each direction and Stop. The yellow arrows in the app show which way each wheel should turn.
 3. Put a hand in front of the sensor. The distance should follow it.
 4. Hold W and bring your hand within 25 cm. The wheels should stop.

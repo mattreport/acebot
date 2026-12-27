@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
@@ -43,12 +44,13 @@ inline long random(long a, long b) { return a + rand() % (b - a); }
 // ---- The pretend car
 struct World {
   std::atomic<int> ahead{0}, left{0}, right{0};       // distances in mm, 0 = nothing there
+  std::atomic<float> targetDeg{90}, targetMm{0}, turnRate{0};   // a thing to follow, and how fast the car turns
   std::atomic<int> line[3];
   std::atomic<int> dir[5], power[5], duty[40], tone{0}, shots{0};
   std::atomic<int> echoPin{0};
   void (*isr)() = nullptr;
   int headDeg() { return (int)((duty[25] * 20000L / 65536 - 544) * 180.0 / 1856 + .5); }
-  int distance() { int d = headDeg(); return d < 70 ? right : d > 110 ? left : ahead; }
+  int distance() { int d = headDeg(); if (turnRate > 0) return fabs(d - targetDeg) <= 18 ? (int)targetMm : 0; return d < 70 ? right : d > 110 ? left : ahead; }
 };
 extern World world;
 

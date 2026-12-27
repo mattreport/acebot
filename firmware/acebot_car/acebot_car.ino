@@ -11,7 +11,7 @@
 #include "motion.h"
 #include "sounds.h"
 
-const char *VERSION = "2.0";
+const char *VERSION = "2.1";
 const char *AP_NAME = "ESP32-CAR", *AP_PASS = "12345678";   // same as stock
 
 // ---- Pins, ACEBOTT-ESP32-Car-Shield-V2.0
@@ -293,7 +293,8 @@ int step = 0; uint32_t stepAt = 0; int seenRight = 0;   // obstacle avoidance
 int lineTurn = 0; uint32_t lineSeen = 0;
 
 void halt() { mode = 0; want = {0, 0, 0}; braking = false; step = 0; }
-void setMode(uint8_t m) { halt(); mode = m; step = 0; stepAt = millis(); lineSeen = 0; lineTurn = 0; }
+void followReset();
+void setMode(uint8_t m) { halt(); followReset(); mode = m; step = 0; stepAt = millis(); lineSeen = 0; lineTurn = 0; }
 
 Vec lineVec(uint32_t now) {
   if (overEdge) return {0, 0, 0};
@@ -311,12 +312,59 @@ Vec lineVec(uint32_t now) {
   return {0, 0, 0};
 }
 
+// Follow: the head keeps looking a little to each side of the nearest thing, and
+// the car turns to face it. Turns are short bursts with a fresh look after each,
+// because the car can't measure how far it has turned.
+constexpr int FOLLOW_RANGE_MM = 700, FOLLOW_SPREAD = 25, FOLLOW_AIM = 16;
+constexpr int FOLLOW_MS_PER_DEG = 3;   // raise if it turns too little, lower if it swings past
+struct Follow {
+  int deg, look, drive;
+  int seenDeg[7], seenMm[7];
+  bool lost;
+  uint32_t turnUntil; int turn;
+} fol;
+void followReset() { fol = {}; fol.deg = 90; }
+
+int followLooks() { return fol.lost ? 7 : 4; }
+int followAngle() {
+  if (fol.lost) return 30 + fol.look * 20;                       // search the whole front
+  const int side[4] = {0, FOLLOW_SPREAD, 0, -FOLLOW_SPREAD};
+  return constrain(fol.deg + side[fol.look], 20, 160);
+}
+
 Vec followVec(uint32_t now) {
-  if (!frontFresh(now) || !frontMm) return {0, 0, 0};
-  if (frontMm < 150) return {-180, 0, 0};
-  if (frontMm <= 200) return {0, 0, 0};
-  if (frontMm <= 500) return {frontMm <= 250 ? 160 : 210, 0, 0};
-  return {0, 0, 0};
+  if (fol.turn) {
+    if ((int32_t)(fol.turnUntil - now) > 0) return {0, 0, fol.turn * 170};
+    fol.turn = 0;
+    headTo(followAngle());
+    return {0, 0, 0};
+  }
+  headTo(followAngle());
+  if (!freshPing || pingDeg != head) return {fol.drive, 0, 0};
+  fol.seenDeg[fol.look] = pingDeg;
+  fol.seenMm[fol.look] = pingMm && pingMm <= FOLLOW_RANGE_MM ? pingMm : 0;
+  // Stop as soon as any look says it's close enough. The gaps between these numbers and
+  // the starting ones below leave room to coast, or it would rock back and forth.
+  if (pingMm && (fol.drive > 0 ? pingMm <= 220 : pingMm >= 150)) fol.drive = 0;
+  if (++fol.look < followLooks()) return {fol.drive, 0, 0};
+
+  // Aim at the middle of the looks that hit the nearest thing, not at any single one.
+  int mm = 0, sum = 0, hits = 0;
+  for (int i = 0; i < followLooks(); i++) if (fol.seenMm[i] && (!mm || fol.seenMm[i] < mm)) mm = fol.seenMm[i];
+  for (int i = 0; i < followLooks(); i++) if (fol.seenMm[i] && fol.seenMm[i] - mm < 120) { sum += fol.seenDeg[i]; hits++; }
+  fol.look = 0;
+  fol.lost = !mm;
+  if (!mm) { fol.drive = 0; return {0, 0, 0}; }
+  fol.deg = sum / hits;
+  const int off = fol.deg - 90;                                   // over 0 is to the left
+  if (abs(off) > FOLLOW_AIM) {
+    fol.drive = 0;
+    fol.turn = off > 0 ? -1 : 1;
+    fol.turnUntil = now + constrain(abs(off) * FOLLOW_MS_PER_DEG, 80, 220);   // motors ignore shorter ones
+    fol.deg = 90 + off / 3;                                       // where it should be after the turn
+  } else if (mm < 120) fol.drive = -150;
+  else if (mm > 270) fol.drive = mm > 450 ? 200 : 150;
+  return {fol.drive, 0, 0};
 }
 
 Vec avoidVec(uint32_t now) {
@@ -362,7 +410,7 @@ void catTick(uint32_t now) {
 
 void aimHead(uint32_t now, bool forward) {
   static int sweep = 10;
-  if (mode == ACT_AVOID) return;       // looks around for itself
+  if (mode == ACT_AVOID || mode == ACT_FOLLOW) return;   // these aim it themselves
   if (mode || (forward && brakeOn)) { headTo(90); return; }
   if (radarOn) {
     if (freshPing && pingDeg == head) {

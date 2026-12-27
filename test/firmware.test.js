@@ -146,11 +146,28 @@ run('obstacle avoidance backs up and turns toward the open side', async (t) => {
   car.halt(); await wait(80); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
 });
 
-run('follow keeps its distance', async (t) => {
+// The car can't sense its own turning speed, so try slow, middling and fast floors.
+for (const rate of [90, 180, 330]) run(`follow turns to face something and closes in, turning ${rate} degrees a second`, async (t) => {
   const { car, world, look } = await rig(t);
-  world('ahead 400'); car.setMode('follow'); await wait(350); assert.ok((await look()).wheels[0] > 0);
-  world('ahead 100'); await wait(250); assert.ok((await look()).wheels[0] < 0);
-  world('ahead 165'); await wait(300); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+  for (const start of [150, 35]) {
+    world(`target ${start} 500 ${rate}`); car.setMode('follow'); await wait(6000);
+    const s = await look();
+    // It leaves up to about 25 degrees alone, since tiny turns would only make it twitch
+    assert.ok(Math.abs(s.target[0] - 90) <= 26, `faces it: ${s.target}`);
+    assert.ok(Math.abs(s.head - s.target[0]) <= 45, `head on it: ${s.head}`);
+    assert.ok(s.target[1] >= 100 && s.target[1] <= 290, `right distance: ${s.target}`);
+    for (let i = 0; i < 25; i++) { await wait(60); assert.strictEqual(Math.abs((await look()).wheels[0]), 0, 'settles instead of rocking'); }
+  }
+});
+
+run('follow backs away when too close, and stays put when nothing is there', async (t) => {
+  const { car, world, look } = await rig(t);
+  world('target 90 80 180'); car.setMode('follow'); await wait(2500);
+  assert.ok((await look()).target[1] >= 110);
+  world('target 90 3000 180'); await wait(1200); const heads = new Set();
+  for (let i = 0; i < 30; i++) { await wait(60); const s = await look(); heads.add(s.head); assert.strictEqual(Math.abs(s.wheels[0]), 0); }
+  assert.ok(Math.min(...heads) <= 50 && Math.max(...heads) >= 130, 'searches');
+  car.halt(); await wait(200); assert.strictEqual((await look()).mode, 0);
 });
 
 run('tunes no longer block driving, and Stop works during one', async (t) => {
