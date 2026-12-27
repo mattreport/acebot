@@ -41,6 +41,17 @@ class PracticeCar {
     return Math.max(20, Math.round((best - .1) * 1000));
   }
 
+  // Someone wanders past the practice car every ten seconds or so.
+  guardTick() {
+    const g = this.guard, n = ++g.n;
+    if (n === g.wait) this.tell('G,learning');
+    if (n === g.wait + 25) this.tell('G,watching');
+    if (n > g.wait + 25 && (n - g.wait) % 100 === 80) { g.deg = 40 + Math.floor(Math.random() * 100); g.until = n + 36; this.tell(`G,alarm,${g.deg},${Math.round(g.near * (.4 + Math.random() * .5))}`); }
+    if (n === g.until) this.tell('G,watching');
+    if (n < g.until) this.head = g.deg;
+    else if (n >= g.wait) { if (this.head + this.sweep > 165 || this.head + this.sweep < 15) this.sweep *= -1; this.head += this.sweep; } else this.head = 90;
+  }
+
   // Ten times a second: move, look, report.
   tick() {
     const dt = .1, front = this.distance(90), v = { ...this.vec };
@@ -55,7 +66,8 @@ class PracticeCar {
     p.x += (v.y * Math.sin(a) + v.x * Math.cos(a)) * s; p.y += (v.y * Math.cos(a) - v.x * Math.sin(a)) * s;
     p.x = Math.min(ROOM.x1 - .12, Math.max(ROOM.x0 + .12, p.x)); p.y = Math.min(ROOM.y1 - .12, Math.max(ROOM.y0 + .12, p.y));
 
-    if (this.mode || (this.set.brake && this.vec.y > 0)) this.head = 90;
+    if (this.mode === ACTION.GUARD) this.guardTick();
+    else if (this.mode || (this.set.brake && this.vec.y > 0)) this.head = 90;
     else if (this.set.radar) {
       if (this.head + this.sweep > 165 || this.head + this.sweep < 15) this.sweep *= -1;
       this.head += this.sweep;
@@ -132,6 +144,7 @@ class PracticeCar {
       if (name === 'edge' && b && (this.cal & 5) !== 5) this.tell('E,edge-uncalibrated');
     }
     if (action === ACTION.CALIBRATE) this.cal = a === 3 ? 0 : this.cal | 1 << a;
+    if (action === ACTION.GUARD) { this.mode = action; this.guard = { n: 0, wait: Math.max(1, c * 10), near: a * 10, until: 0 }; this.tell('G,waiting'); }
     if (action === ACTION.HEAD) this.headHold = a;
     if (action === ACTION.WIFI) { this.tell('W,joining'); setTimeout(() => this.tell('W,ok,192.168.1.57'), 1200); }
     if (action === ACTION.WIFI_FORGET) this.tell('W,none');

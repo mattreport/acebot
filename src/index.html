@@ -6,9 +6,50 @@
 <title>ACEBOTT Driver</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="drive" class="offline">
+<header>
+  <nav id="tabs" role="tablist" aria-label="Pages">
+    <button role="tab" data-tab="drive" aria-selected="true">Drive</button>
+    <button role="tab" data-tab="dance" aria-selected="false" aria-controls="tab-dance">Dance</button>
+    <button role="tab" data-tab="music" aria-selected="false" aria-controls="tab-music">Music</button>
+    <button role="tab" data-tab="guard" aria-selected="false" aria-controls="tab-guard" class="adv">Guard</button>
+    <button role="tab" data-tab="routine" aria-selected="false" aria-controls="tab-routine" class="adv">Routines</button>
+    <button role="tab" data-tab="sense" aria-selected="false" aria-controls="tab-sense" class="adv">Sensors</button>
+    <button role="tab" data-tab="setup" aria-selected="false" aria-controls="tab-setup" class="adv">Setup</button>
+  </nav>
+  <span id="status">Not connected</span>
+  <button id="disconnect">Disconnect</button>
+  <button id="stop-top">Stop <kbd>Space</kbd></button>
+</header>
+
 <main id="mat">
   <canvas id="grid" aria-hidden="true"></canvas>
+
+  <section id="link">
+    <h1>Connect your car</h1>
+    <form id="connect-form">
+      <p id="hint">Turn the car on, join its Wi-Fi network <b>ESP32-CAR</b> (password 12345678), then connect.</p>
+      <button class="primary" id="connect">Connect</button>
+      <button type="button" id="connect-home" hidden></button>
+      <button type="button" id="practice">Practice without the car</button>
+      <details><summary>Car address</summary>
+        <label>Address <input id="host" value="192.168.4.1" spellcheck="false"></label>
+        <label>Port <input id="port" type="number" min="1" max="65535" value="100"></label>
+      </details>
+    </form>
+  </section>
+
+  <div class="side" id="left">
+    <figure id="camera" hidden><img id="feed" alt="Live view from the car's camera"><figcaption id="feed-note" hidden></figcaption></figure>
+    <div class="slot" data-slot="drive"><figure id="radar" hidden><canvas id="scope" role="img" aria-label="Radar view ahead of the car"></canvas><figcaption id="ahead"></figcaption></figure></div>
+    <section>
+      <label class="row" for="speed"><span>Speed <kbd>- and =</kbd></span><output id="speed-out">200</output></label>
+      <input id="speed" type="range" min="100" max="255" value="200">
+    </section>
+    <label class="check plus adv"><input type="checkbox" data-set="brake"> Auto-brake</label>
+  </div>
+
+  <div id="centre">
   <div id="ring">
     <button class="dir" data-dir="forwardLeft" aria-label="Forward left"><i style="--r:-45deg"></i></button>
     <button class="dir" data-dir="forward" aria-label="Forward"><i style="--r:0deg"></i><kbd>W</kbd></button>
@@ -25,7 +66,7 @@
       </g>
       <g fill="#f7f8f6"><rect x="74" y="98" width="12" height="9"/><rect x="92" y="98" width="12" height="9"/><rect x="110" y="98" width="12" height="9"/></g>
       <rect x="82" y="120" width="36" height="42" rx="2" fill="#9aa4a7"/>
-      <g id="lamps"><circle cx="58" cy="28" r="5"/><circle cx="142" cy="28" r="5"/></g>
+      <circle class="lamp" cx="58" cy="28" r="5"/><circle class="lamp" cx="142" cy="28" r="5"/>
       <g id="head"><rect x="88" y="42" width="24" height="24" rx="3" fill="#2467c9"/>
         <path d="M64 50l3-20 13 10h40l13-10 3 20z" fill="#000" stroke="#59636a"/>
         <rect x="72" y="28" width="20" height="14" rx="2" fill="#c4ccce"/><rect x="108" y="28" width="20" height="14" rx="2" fill="#c4ccce"/></g>
@@ -40,178 +81,191 @@
     <button id="stop">Stop <kbd>Space</kbd></button>
     <button class="spin" data-dir="spinRight">Spin right <kbd>E</kbd></button>
   </div>
-  <p id="notice" role="status"></p>
-</main>
-
-<aside>
-  <section id="link">
-    <h1 id="status">Not connected</h1>
-    <form id="connect-form">
-      <p id="hint">Turn the car on, join its Wi-Fi network <b>ESP32-CAR</b> (password 12345678), then connect.</p>
-      <button class="primary" id="connect">Connect</button>
-      <button type="button" id="connect-home" hidden></button>
-      <button type="button" id="practice">Practice without the car</button>
-      <details><summary>Car address</summary>
-        <label>Address <input id="host" value="192.168.4.1" spellcheck="false"></label>
-        <label>Port <input id="port" type="number" min="1" max="65535" value="100"></label>
-      </details>
-    </form>
-    <button id="disconnect" hidden>Disconnect</button>
-  </section>
-
-  <figure id="camera" hidden><img id="feed" alt="Live view from the car's camera"><figcaption id="feed-note" hidden></figcaption></figure>
-  <figure id="radar" hidden><canvas id="scope" role="img" aria-label="Radar view ahead of the car"></canvas><figcaption id="ahead"></figcaption></figure>
-
-  <div id="tabs" role="tablist" hidden>
-    <button role="tab" data-tab="drive" aria-selected="true" aria-controls="tab-drive">Drive</button>
-    <button role="tab" data-tab="sense" aria-selected="false" aria-controls="tab-sense">Sensors</button>
-    <button role="tab" data-tab="routine" aria-selected="false" aria-controls="tab-routine">Routines</button>
-    <button role="tab" data-tab="music" aria-selected="false" aria-controls="tab-music">Music</button>
-    <button role="tab" data-tab="setup" aria-selected="false" aria-controls="tab-setup">Setup</button>
   </div>
 
-  <div class="tab" id="tab-drive" role="tabpanel" hidden>
-    <section>
-      <label class="row" for="speed"><span>Speed <kbd>- and =</kbd></span><output id="speed-out">200</output></label>
-      <input id="speed" type="range" min="100" max="255" value="200">
-    </section>
-    <section id="modes-box">
+  <div class="side" id="right">
+    <section class="adv">
       <h2>Drive itself</h2>
-      <div class="grid2" id="modes">
-        <button data-mode="avoid" aria-pressed="false">Avoid obstacles</button>
+      <div class="stackb" id="modes">
         <button data-mode="follow" aria-pressed="false">Follow me</button>
-        <button data-mode="line2" aria-pressed="false">Follow line, 2 sensors</button>
-        <button data-mode="line3" aria-pressed="false">Follow line, 3 sensors</button>
+        <button data-mode="avoid" aria-pressed="false">Avoid obstacles</button>
+        <button data-mode="line" aria-pressed="false">Follow a line</button>
       </div>
     </section>
     <section>
-      <h2>Lights</h2>
       <button class="wide" id="lights" aria-pressed="false">Lights <kbd>L</kbd></button>
-      <div class="grid3 plus" id="signals">
+    </section>
+    <section class="plus adv">
+      <h2>Turn signals</h2>
+      <div class="grid3" id="signals">
         <button data-signal="1" aria-pressed="false">Left</button><button data-signal="3" aria-pressed="false">Hazards</button><button data-signal="2" aria-pressed="false">Right</button>
       </div>
-      <label class="check plus"><input type="checkbox" data-set="autoSignal"> Signal turns by itself</label>
+      <label class="check"><input type="checkbox" data-set="autoSignal"> Signal turns by itself</label>
+    </section>
+    <button class="wide plus" id="horn">Horn <kbd>H</kbd></button>
+  </div>
+</main>
+
+<div class="tab" id="tab-dance" role="tabpanel" hidden>
+  <div class="col">
+    <button id="dance-play" class="primary big">Start dancing</button>
+    <label>Music <select id="dance-music"></select></label>
+    <label>Move size <select id="dance-size"><option value="small">Small</option><option value="medium">Medium</option><option value="big">Big</option></select></label>
+    <p class="small">Give it a clear floor. Dances that go both ways end near where they start, but the car drifts, so watch it.</p>
+    <section>
+      <h2>Saved dances</h2>
+      <ul id="dances" class="saved"></ul>
+      <form class="add" id="dance-form"><input id="dance-name" maxlength="40" aria-label="Dance name" placeholder="Name this dance"><button>Save</button></form>
+    </section>
+  </div>
+  <div class="col">
+    <div class="headline"><h2>Eight beats</h2><button id="dance-surprise">Surprise me</button></div>
+    <div id="beats"></div>
+    <h2 id="pick-title"></h2>
+    <div id="pick"></div>
+  </div>
+</div>
+
+<div class="tab" id="tab-guard" role="tabpanel" hidden>
+  <div class="col">
+    <button id="guard-go" class="primary big">Start guarding</button>
+    <p id="guard-state"></p>
+    <section>
+      <label class="row" for="guard-cm"><span>Alarm within</span><output id="guard-cm-out"></output></label>
+      <input id="guard-cm" type="range" min="30" max="200" step="10">
+      <label class="check"><input type="checkbox" id="guard-silent"> Flash the lights only, no siren</label>
+    </section>
+    <p class="small">You get five seconds to step back. The car then learns the room for about five more, so stand clear until it says it's watching. It covers the front half only, and this app has to stay open.</p>
+  </div>
+  <div class="col">
+    <div class="slot" data-slot="guard"></div>
+    <div class="headline"><h2>Alarms</h2><button id="guard-clear">Clear list</button></div>
+    <ol id="alarms"></ol>
+    <p id="alarms-none">Nothing yet.</p>
+  </div>
+</div>
+
+<div class="tab" id="tab-music" role="tabpanel" hidden>
+  <div class="col">
+    <button id="loop-play" class="primary big">Play loop</button>
+    <label class="check"><input type="checkbox" id="loop-here"> Play on this computer instead of the car</label>
+    <p class="small" id="music-note"></p>
+    <section>
+      <label class="row" for="tempo"><span>Tempo</span><output id="tempo-out"></output></label>
+      <input id="tempo" type="range" min="50" max="220" step="5">
+    </section>
+    <div class="grid2"><label>Notes <select id="scale"></select></label><label>Length <select id="loop-steps"><option value="8">8 steps</option><option value="16">16 steps</option></select></label></div>
+    <label class="check"><input type="checkbox" id="join"> Join repeated notes into long ones</label>
+    <section>
+      <h2>Saved loops</h2>
+      <ul id="loops" class="saved"></ul>
+      <form class="add" id="loop-form"><input id="loop-name" maxlength="40" aria-label="Loop name" placeholder="Name this loop"><button>Save</button></form>
     </section>
     <section>
-      <h2>Sound</h2>
-      <button class="wide plus" id="horn">Horn <kbd>H</kbd></button>
+      <h2>Built-in tunes</h2>
       <div class="grid2" id="tunes">
         <button data-tune="1">Little Star</button><button data-tune="2">Jingle Bells</button>
         <button data-tune="3">Happy New Year</button><button data-tune="4">Old MacDonald</button>
       </div>
     </section>
   </div>
-
-  <div class="tab" id="tab-sense" role="tabpanel" hidden>
-    <p class="stock-note">This car runs the ACEBOTT program, which doesn't share what its sensors see. Load the acebot car program to use this tab. Steps are in firmware/README.md.</p>
-    <div class="plus stack">
-      <section>
-        <h2>Distance</h2>
-        <label class="check"><input type="checkbox" data-set="radar"> Sweep the radar when not driving forward</label>
-        <label class="check"><input type="checkbox" data-set="brake"> Auto-brake when driving forward</label>
-        <label class="row" for="brakeCm"><span>Stop this far away</span><output id="brakeCm-out"></output></label>
-        <input id="brakeCm" type="range" min="10" max="80" step="5">
-        <p class="small">It sees only straight ahead. Soft, thin or angled things can be missed.</p>
-      </section>
-      <section>
-        <h2>Line sensor</h2>
-        <div id="line"><div><b></b><span></span></div><div><b></b><span></span></div><div><b></b><span></span></div></div>
-        <p id="line-note" class="small"></p>
-        <div class="grid3" id="cal"><button data-cal="floor">Save floor</button><button data-cal="tape">Save tape</button><button data-cal="air">Save air</button></div>
-        <p class="small">Hold all three sensors over bare floor, then over tape, then lift the car, saving each.</p>
-        <button class="wide" data-cal="reset">Forget saved readings</button>
-        <label class="check"><input type="checkbox" data-set="edge"> Edge guard: stop when the floor disappears</label>
-        <p class="small">A helper, not a guarantee. Don't rely on it on tables or stairs.</p>
-      </section>
-      <section>
-        <h2>Cat</h2>
-        <label class="check"><input type="checkbox" data-set="cat"> Look around when idle, chirp up close</label>
-        <p class="small">Turn the radar sweep off to see it, since both move the head.</p>
-      </section>
-    </div>
+  <div class="col">
+    <div class="headline"><h2>Your loop</h2><button id="loop-clear">Clear</button></div>
+    <div id="roll"></div>
+    <p class="small">Click or drag to place notes. Hold a name on the left to play it live. The car plays one note at a time.</p>
   </div>
+</div>
 
-  <div class="tab" id="tab-routine" role="tabpanel" hidden>
-    <section>
-      <div class="grid2"><button id="rec" aria-pressed="false">Record driving</button><button id="play" class="primary">Play</button></div>
-      <label class="check"><input type="checkbox" id="loop"> Repeat until stopped</label>
-    </section>
-    <section>
-      <ol id="steps"></ol>
-      <p id="steps-empty">No steps yet. Record yourself driving, or add moves below.</p>
-      <div class="add"><select id="add-what" aria-label="Move to add"></select><button id="add">Add step</button></div>
-      <button class="wide" id="clear">Clear steps</button>
-    </section>
+<div class="tab" id="tab-routine" role="tabpanel" hidden>
+  <div class="col">
+    <button id="play" class="primary big">Play</button>
+    <button id="rec" class="wide" aria-pressed="false">Record driving</button>
+    <label class="check"><input type="checkbox" id="loop"> Repeat until stopped</label>
     <section>
       <h2>Saved routines</h2>
-      <form class="add" id="save-form"><input id="routine-name" maxlength="40" aria-label="Routine name" placeholder="Name this routine"><button>Save</button></form>
       <ul id="saved" class="saved"></ul>
+      <form class="add" id="save-form"><input id="routine-name" maxlength="40" aria-label="Routine name" placeholder="Name this routine"><button>Save</button></form>
       <p class="small">Replays drift. The car can't measure how far it has gone.</p>
     </section>
   </div>
-
-  <div class="tab" id="tab-music" role="tabpanel" hidden>
-    <section>
-      <div class="grid2"><button id="loop-play" class="primary">Play loop</button><button id="loop-clear">Clear</button></div>
-      <label class="check"><input type="checkbox" id="loop-here"> Play on this computer instead of the car</label>
-      <p class="small" id="music-note"></p>
-    </section>
-    <section>
-      <div id="roll"></div>
-      <p class="small">Click or drag to place notes. Hold a name on the left to play it live. The car plays one note at a time.</p>
-    </section>
-    <section>
-      <label class="row" for="tempo"><span>Tempo</span><output id="tempo-out"></output></label>
-      <input id="tempo" type="range" min="50" max="220" step="5">
-      <div class="grid2 pick"><label>Notes <select id="scale"></select></label><label>Length <select id="loop-steps"><option value="8">8 steps</option><option value="16">16 steps</option></select></label></div>
-      <label class="check"><input type="checkbox" id="join"> Join repeated notes into long ones</label>
-    </section>
-    <section>
-      <h2>Saved loops</h2>
-      <form class="add" id="loop-form"><input id="loop-name" maxlength="40" aria-label="Loop name" placeholder="Name this loop"><button>Save</button></form>
-      <ul id="loops" class="saved"></ul>
-    </section>
+  <div class="col">
+    <div class="headline"><h2>Steps</h2><button id="clear">Clear steps</button></div>
+    <div class="add"><select id="add-what" aria-label="Move to add"></select><button id="add">Add step</button></div>
+    <p id="steps-empty">No steps yet. Press Record driving, use the W A S D keys, then finish. Or add moves here.</p>
+    <ol id="steps"></ol>
   </div>
+</div>
 
-  <div class="tab" id="tab-setup" role="tabpanel" hidden>
+<div class="tab" id="tab-sense" role="tabpanel" hidden>
+  <p class="stock-note">This car runs the ACEBOTT program, which doesn't share what its sensors see. Load the acebot car program to use this page. Steps are in firmware/README.md.</p>
+  <div class="col plus">
+    <h2>Distance</h2>
+    <div class="slot" data-slot="sense"></div>
+    <label class="check"><input type="checkbox" data-set="radar"> Sweep the radar when not driving forward</label>
+    <label class="check"><input type="checkbox" data-set="brake"> Auto-brake when driving forward</label>
     <section>
-      <h2>Car program</h2>
-      <p id="program"></p>
-      <label class="check stock-only"><input type="checkbox" id="nudge"> Nudge back before spinning, if spins won't start</label>
-      <label class="check plus"><input type="checkbox" data-set="swapLights"> Swap left and right lights</label>
+      <label class="row" for="brakeCm"><span>Stop this far away</span><output id="brakeCm-out"></output></label>
+      <input id="brakeCm" type="range" min="10" max="80" step="5">
+      <p class="small">It sees only straight ahead. Soft, thin or angled things can be missed.</p>
     </section>
-    <section class="plus">
-      <h2>Home Wi-Fi</h2>
-      <p id="wifi-now"></p>
-      <form id="wifi-form">
-        <label>Network name <input id="ssid" maxlength="32" autocomplete="off" spellcheck="false"></label>
-        <label>Password <input id="wifi-pass" type="password" maxlength="63" autocomplete="off"></label>
-        <button>Join</button>
-      </form>
-      <button class="wide" id="wifi-forget">Forget home Wi-Fi</button>
-      <p class="small">Use a 2.4 GHz network. The name and password are stored on the car, not on this computer. Anyone on that network can then connect to the car.</p>
-    </section>
-    <section>
-      <label class="check"><input type="checkbox" id="show-addons"> Show camera, shooter and tilt controls</label>
-      <div id="addons" hidden>
-        <label class="row" for="servo"><span id="servo-name">Tilt servo</span><output id="servo-out">90°</output></label>
-        <input id="servo" type="range" min="10" max="170" value="90">
-        <button class="wide" id="shoot">Shoot <kbd>F</kbd></button>
-        <label>Camera address <input id="cam-url" value="http://192.168.4.1/Stream" spellcheck="false"></label>
-        <button class="wide" id="cam" aria-pressed="false">Show camera</button>
-      </div>
-    </section>
+    <h2>Cat</h2>
+    <label class="check"><input type="checkbox" data-set="cat"> Look around when idle, chirp up close</label>
+    <p class="small">Turn the radar sweep off to see it, since both move the head.</p>
   </div>
+  <div class="col plus">
+    <h2>Line sensor</h2>
+    <div id="line"><div><b></b><span></span></div><div><b></b><span></span></div><div><b></b><span></span></div></div>
+    <p id="line-note" class="small"></p>
+    <div class="grid3" id="cal"><button data-cal="floor">Save floor</button><button data-cal="tape">Save tape</button><button data-cal="air">Save air</button></div>
+    <p class="small">Hold all three sensors over bare floor, then over tape, then lift the car, saving each.</p>
+    <button data-cal="reset">Forget saved readings</button>
+    <label class="check"><input type="checkbox" id="line2"> Follow lines with just the outer two sensors</label>
+    <h2>Edge guard</h2>
+    <label class="check"><input type="checkbox" data-set="edge"> Stop when the floor disappears</label>
+    <p class="small">A helper, not a guarantee. Don't rely on it on tables or stairs.</p>
+  </div>
+</div>
 
-  <footer>
-    <label class="check"><input type="checkbox" id="beginner"> Beginner mode: slower, fewer buttons</label>
+<div class="tab" id="tab-setup" role="tabpanel" hidden>
+  <div class="col">
+    <h2>Car program</h2>
+    <p id="program"></p>
+    <label class="check stock-only"><input type="checkbox" id="nudge"> Nudge back before spinning, if spins won't start</label>
+    <label class="check plus"><input type="checkbox" data-set="swapLights"> Swap left and right lights</label>
+    <h2>Gamepad</h2>
     <p id="pad">Plug in a gamepad to drive with its sticks.</p>
-  </footer>
-</aside>
+    <h2>Add-on parts</h2>
+    <label class="check"><input type="checkbox" id="show-addons"> Show camera, shooter and tilt controls</label>
+    <div id="addons" hidden>
+      <label class="row" for="servo"><span id="servo-name">Tilt servo</span><output id="servo-out">90°</output></label>
+      <input id="servo" type="range" min="10" max="170" value="90">
+      <button class="wide" id="shoot">Shoot <kbd>F</kbd></button>
+      <label>Camera address <input id="cam-url" value="http://192.168.4.1/Stream" spellcheck="false"></label>
+      <button class="wide" id="cam" aria-pressed="false">Show camera</button>
+    </div>
+  </div>
+  <div class="col plus">
+    <h2>Home Wi-Fi</h2>
+    <p id="wifi-now"></p>
+    <form id="wifi-form">
+      <label>Network name <input id="ssid" maxlength="32" autocomplete="off" spellcheck="false"></label>
+      <label>Password <input id="wifi-pass" type="password" maxlength="63" autocomplete="off"></label>
+      <button>Join</button>
+    </form>
+    <button id="wifi-forget">Forget home Wi-Fi</button>
+    <p class="small">Use a 2.4 GHz network. The name and password are stored on the car, not on this computer. Anyone on that network can then connect to the car.</p>
+  </div>
+</div>
+
+<label id="beginner-box" class="check"><input type="checkbox" id="beginner"> Beginner mode</label>
+<p id="notice" role="status"></p>
 <script src="moves.js"></script>
 <script src="routines.js"></script>
 <script src="music.js"></script>
+<script src="dance.js"></script>
 <script src="ui.js"></script>
 <script src="ui-music.js"></script>
+<script src="ui-dance.js"></script>
+<script src="ui-guard.js"></script>
 </body>
 </html>

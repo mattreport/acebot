@@ -1,8 +1,12 @@
-// The Music tab. Shares helpers with ui.js.
-(() => {
+// The Music page. Shares helpers with ui.js. Dances borrow it through `Tunes`.
+const Tunes = (() => {
   let loop = store.get('loop', null) || structuredClone(Music.STARTERS['Robot march']);
   let playing = null; // 'car' or 'here'
   let at = -1, paint = null;
+  let borrowed = null; // a loop a dance is playing, leaving yours alone
+  const beat = new Set(), ended = new Set();
+  const now = () => borrowed || loop;
+  function tick(i) { if (!borrowed) mark(i); beat.forEach((f) => f(i, Music.stepMs(now().bpm))); }
 
   // ---- This computer's speaker
   let audio, gain;
@@ -18,19 +22,20 @@
   let clock, next, step, queued = [];
   function schedule() { // look slightly ahead so a busy screen can't upset the rhythm
     while (next < audio.currentTime + .12) {
-      const len = Music.stepMs(loop.bpm) / 1000, n = loop.notes[step], after = loop.notes[(step + 1) % loop.notes.length];
-      if (n) queued.push(beep(n, next, loop.join && n === after ? len : len - Math.min(.025, len / 4)));
+      const l = now(), len = Music.stepMs(l.bpm) / 1000, n = l.notes[step], after = l.notes[(step + 1) % l.notes.length];
+      if (n) queued.push(beep(n, next, l.join && n === after ? len : len - Math.min(.025, len / 4)));
       queued = queued.slice(-4);
-      const shown = step; setTimeout(() => { if (playing === 'here') mark(shown); }, Math.max(0, next - audio.currentTime) * 1000);
-      next += len; step = (step + 1) % loop.notes.length;
+      const shown = step; setTimeout(() => { if (playing === 'here') tick(shown); }, Math.max(0, next - audio.currentTime) * 1000);
+      next += len; step = (step + 1) % l.notes.length;
     }
   }
 
   // ---- Playing
   const here = () => state.practice || !state.enhanced || $('loop-here').checked;
-  const forCar = () => ({ notes: loop.notes, ms: Music.stepMs(loop.bpm), join: loop.join });
-  function start() {
+  const forCar = () => ({ notes: now().notes, ms: Music.stepMs(now().bpm), join: now().join });
+  function start(other = null) {
     stop();
+    borrowed = other;
     playing = here() ? 'here' : 'car';
     if (playing === 'car') send('loop', forCar());
     else { step = 0; next = speaker().currentTime + .05; clock = setInterval(schedule, 25); schedule(); }
@@ -39,12 +44,14 @@
   function stop() {
     if (playing === 'car') send('loop', null);
     clearInterval(clock); queued.forEach((o) => { try { o.stop(); } catch { /* already done */ } }); queued = [];
-    playing = null; mark(-1); label();
+    const was = playing;
+    playing = null; borrowed = null; mark(-1); label();
+    if (was) ended.forEach((f) => f());
   }
   function label() { $('loop-play').textContent = playing ? 'Stop loop' : 'Play loop'; }
   function changed() {
     store.put('loop', loop);
-    if (playing === 'car') send('loop', forCar());
+    if (playing === 'car' && !borrowed) send('loop', forCar());
   }
   let live = null;
   function hold(n) {
@@ -56,7 +63,7 @@
   // ---- The grid
   function draw() {
     const lines = Music.rows(loop.scale), n = loop.notes.length, roll = $('roll');
-    roll.style.gridTemplateColumns = `38px repeat(${n}, 1fr)`;
+    roll.style.gridTemplateColumns = `52px repeat(${n}, 1fr)`;
     roll.replaceChildren(...lines.flatMap((note) => {
       const key = document.createElement('button');
       key.className = `name${note % 12 ? '' : ' c'}`; key.textContent = Music.name(note); key.setAttribute('aria-label', `Play ${Music.name(note)}`);
@@ -107,7 +114,7 @@
   $('loop-here').addEventListener('change', () => { if (playing) start(); });
   $('tempo').addEventListener('input', (e) => { loop.bpm = Number(e.target.value); $('tempo-out').textContent = `${loop.bpm} beats a minute`; changed(); });
   $('scale').addEventListener('change', (e) => { loop.scale = e.target.value; loop.notes = Music.snap(loop.notes, loop.scale); changed(); draw(); });
-  $('loop-steps').addEventListener('change', (e) => { loop.notes = Music.resize(loop.notes, Number(e.target.value)); if (playing) step %= loop.notes.length; changed(); draw(); });
+  $('loop-steps').addEventListener('change', (e) => { loop.notes = Music.resize(loop.notes, Number(e.target.value)); if (playing) step %= now().notes.length; changed(); draw(); });
   $('join').addEventListener('change', (e) => { loop.join = e.target.checked; changed(); });
 
   const saved = () => store.get('loops', Music.STARTERS);
@@ -115,18 +122,19 @@
     $('loops').replaceChildren(...Object.keys(saved()).map((name) => {
       const li = document.createElement('li'), open = document.createElement('button'), del = document.createElement('button');
       open.textContent = name;
-      open.addEventListener('click', () => { loop = structuredClone(saved()[name]); step = 0; $('loop-name').value = name; changed(); draw(); });
+      open.addEventListener('click', () => { loop = structuredClone(saved()[name]); if (!borrowed) step = 0; $('loop-name').value = name; changed(); draw(); });
       del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${name}`);
       del.addEventListener('click', () => { const s = { ...saved() }; delete s[name]; store.put('loops', s); list(); });
       li.append(open, del); return li;
     }));
+    document.dispatchEvent(new Event('loops'));
   }
   $('loop-form').addEventListener('submit', (e) => {
     e.preventDefault(); const name = $('loop-name').value.trim();
     if (name) { store.put('loops', { ...saved(), [name]: structuredClone(loop) }); list(); }
   });
 
-  window.car.on('step', (i) => { if (playing === 'car') mark(i); });
+  window.car.on('step', (i) => { if (playing === 'car') tick(i); });
   let was = '';
   window.car.on('state', (s) => {
     const kind = s.status !== 'online' ? '' : s.practice ? 'practice' : !s.enhanced ? 'stock' : parseFloat(s.version) < 2.2 ? 'old' : 'car';
@@ -138,4 +146,5 @@
       old: 'The car needs acebot 2.2 for music, so it plays here for now. Steps are in firmware/README.md.' }[kind] || '';
   });
   draw(); list(); label();
+  return { play: start, stop, onBeat: (f) => beat.add(f), onEnd: (f) => ended.add(f), names: () => Object.keys(saved()), get: (n) => n ? saved()[n] : loop };
 })();

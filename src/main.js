@@ -13,7 +13,7 @@ car.on('state', (s) => {
   if (win && !win.isDestroyed()) win.webContents.send('state', { ...s, practice: !!practice });
 });
 
-for (const name of ['ping', 'sensors', 'step']) car.on(name, (v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); });
+for (const name of ['ping', 'sensors', 'step', 'guard']) car.on(name, (v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); });
 
 const commands = {
   connect: ({ host, port, speed }) => { car.disconnect(); endPractice(); car.connect(host, port, speed); },
@@ -26,6 +26,7 @@ const commands = {
   drive: (d) => car.drive(d),
   halt: () => car.halt(),
   mode: (m) => car.setMode(m),
+  guard: (o) => car.guard(o),
   speed: (v) => car.setSpeed(v),
   lights: (v) => car.setLights(v),
   tune: (n) => car.playTune(n),
@@ -48,7 +49,7 @@ ipcMain.on('command', (event, name, arg) => {
 
 function open() {
   win = new BrowserWindow({
-    width: 1160, height: 820, minWidth: 880, minHeight: 640,
+    width: 1240, height: 820, minWidth: 1000, minHeight: 640,
     backgroundColor: '#1d5a55', autoHideMenuBar: true, title: 'ACEBOTT Driver',
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });

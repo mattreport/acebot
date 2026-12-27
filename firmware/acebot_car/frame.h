@@ -10,7 +10,7 @@ enum : uint8_t {
   // Added by acebot. The stock program ignores these.
   ACT_HELLO = 0x20, ACT_DRIVE = 0x21, ACT_SET = 0x22, ACT_CAL = 0x23, ACT_SOUND = 0x24,
   ACT_HEAD = 0x25, ACT_SIGNAL = 0x26, ACT_WIFI = 0x27, ACT_WIFI_FORGET = 0x28,
-  ACT_LOOP = 0x29, ACT_NOTE = 0x2A,
+  ACT_LOOP = 0x29, ACT_NOTE = 0x2A, ACT_GUARD = 0x2B,
 };
 enum : uint8_t { DEV_SERVO = 0x02, DEV_TUNE = 0x03, DEV_LIGHTS = 0x05, DEV_SHOOT = 0x08, DEV_MOTOR = 0x0C, DEV_SPEED = 0x0D };
 enum : uint8_t { SET_BRAKE = 1, SET_BRAKE_CM, SET_EDGE, SET_RADAR, SET_CAT, SET_AUTO_SIGNAL, SET_SWAP_LIGHTS };

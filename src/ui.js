@@ -32,10 +32,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let ox = 0, oy = 0, angle = 0, then = 0, dirty = true;
 new ResizeObserver(() => { const d = devicePixelRatio; canvas.width = canvas.clientWidth * d; canvas.height = canvas.clientHeight * d; dirty = true; }).observe(canvas);
 function drawMat() {
-  const d = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight, R = Math.hypot(w, h) / 2 + 60;
-  const cy = $('car').getBoundingClientRect(), my = cy.top + cy.height / 2;
+  const d = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w) return; // another page is showing
+  const R = Math.hypot(w, h) + 60;
+  const box = $('car').getBoundingClientRect(), my = box.top + box.height / 2 - canvas.getBoundingClientRect().top;
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
-  g.translate(w / 2, my); g.rotate(-angle);
+  g.translate(box.left + box.width / 2, my); g.rotate(-angle);
   const line = (step, width, alpha) => {
     g.beginPath(); g.lineWidth = width; g.globalAlpha = alpha; g.strokeStyle = '#3b7d76';
     const sx = -((ox % step) + step) % step, sy = ((oy % step) + step) % step;
@@ -68,9 +70,9 @@ const scope = $('scope'), rg = scope.getContext('2d'), RANGE = 2000;
 const echoes = new Map();
 window.car.on('ping', (p) => { echoes.set(p.deg, { mm: p.mm, at: performance.now() }); $('head').setAttribute('transform', `rotate(${90 - p.deg} 100 54)`); });
 function drawRadar(now) {
-  if ($('radar').hidden) return;
+  if (!scope.offsetParent) return;
   const d = devicePixelRatio, w = scope.clientWidth, h = scope.clientHeight;
-  if (scope.width !== Math.round(w * d)) { scope.width = Math.round(w * d); scope.height = Math.round(h * d); }
+  if (scope.width !== Math.round(w * d) || scope.height !== Math.round(h * d)) { scope.width = Math.round(w * d); scope.height = Math.round(h * d); }
   const cx = w / 2, cy = h - 12, R = Math.min(w / 2 - 12, h - 22);
   const at = (deg, mm) => [cx + Math.cos(deg * Math.PI / 180) * mm / RANGE * R, cy - Math.sin(deg * Math.PI / 180) * mm / RANGE * R];
   rg.setTransform(d, 0, 0, d, 0, 0); rg.clearRect(0, 0, w, h);
@@ -143,7 +145,9 @@ document.querySelectorAll('[data-dir]').forEach((b) => {
   b.addEventListener('keyup', (e) => { if (e.code === 'Enter') { pointerDir = null; resolve(); } });
   b.addEventListener('blur', () => { pointerDir = null; resolve(); });
 });
-$('stop').addEventListener('click', halt);
+$('stop').addEventListener('click', halt); $('stop-top').addEventListener('click', halt);
+// Give the keys back to driving once a list has been used
+all('select').forEach((s) => s.addEventListener('change', () => s.blur()));
 
 let padButtons = [];
 function pollGamepad() {
@@ -172,7 +176,7 @@ const padNote = () => { $('pad').textContent = navigator.getGamepads().some(Bool
   : 'Plug in a gamepad to drive with its sticks.'; };
 addEventListener('gamepadconnected', padNote); addEventListener('gamepaddisconnected', padNote);
 
-// ---- Side panel
+// ---- Drive controls
 function setSpeed(v) { $('speed-out').textContent = v; send('speed', Number(v)); }
 function nudgeSpeed(d) { $('speed').value = Number($('speed').value) + d; setSpeed($('speed').value); }
 let speedTimer;
@@ -183,13 +187,15 @@ $('connect-form').addEventListener('submit', (e) => { e.preventDefault(); send('
 $('practice').addEventListener('click', () => send('practice', { speed: Number($('speed').value) }));
 $('connect-home').addEventListener('click', () => send('connect', { host: store.get('homeIp'), port: 100, speed: Number($('speed').value) }));
 $('disconnect').addEventListener('click', () => send('disconnect'));
-$('lights').addEventListener('click', () => { recorder?.event(state.lights ? 'lightsOff' : 'lightsOn', performance.now()); send('lights', !state.lights); });
+$('lights').addEventListener('click', () => { recorder?.event(state.lights ? 'lightsOff' : 'lightsOn', performance.now()); send('lights', state.lights ? 0 : 1); });
 function horn() { if (!state.enhanced) return; recorder?.event('horn', performance.now()); send('horn'); }
 $('horn').addEventListener('click', horn);
 $('signals').addEventListener('click', (e) => { const n = Number(e.target.dataset.signal); if (n) send('signal', state.signal === n ? 0 : n); });
 $('shoot').addEventListener('click', () => send('shoot'));
 $('nudge').addEventListener('change', (e) => send('nudge', e.target.checked));
-$('modes').addEventListener('click', (e) => { const m = e.target.dataset.mode; if (m) { release(); send('mode', state.mode === m ? null : m); } });
+const isMode = (m) => m === 'line' ? !!state.mode?.startsWith('line') : state.mode === m;
+$('line2').checked = store.get('line2', false); $('line2').addEventListener('change', (e) => store.put('line2', e.target.checked));
+$('modes').addEventListener('click', (e) => { const m = e.target.dataset.mode; if (m) { release(); send('mode', isMode(m) ? null : m === 'line' ? ($('line2').checked ? 'line2' : 'line3') : m); } });
 $('tunes').addEventListener('click', (e) => { const n = e.target.dataset.tune; if (n) { recorder?.event(`tune${n}`, performance.now()); send('tune', Number(n)); } });
 
 function showCamera(on) {
@@ -200,11 +206,14 @@ function showCamera(on) {
 $('cam').addEventListener('click', () => showCamera($('camera').hidden));
 $('feed').addEventListener('error', () => { if ($('camera').hidden) return; $('feed').hidden = true; $('feed-note').hidden = false; $('feed-note').textContent = 'No picture from this address. Check the camera module is fitted and the address is right.'; });
 
-// ---- Tabs
+// ---- Pages
 $('tabs').addEventListener('click', (e) => e.target.dataset.tab && openTab(e.target.dataset.tab));
 function openTab(name) {
   all('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
   all('.tab').forEach((t) => { t.hidden = state.status !== 'online' || t.id !== `tab-${name}`; });
+  document.body.dataset.page = name;
+  document.querySelector(`[data-slot=${name}]`)?.append($('radar')); // one radar, shown wherever it's useful
+  dirty = true;
 }
 const tabNow = () => document.querySelector('[data-tab][aria-selected=true]').dataset.tab;
 
@@ -226,7 +235,7 @@ function beginner() {
   store.put('beginner', on); document.body.classList.toggle('beginner', on);
   $('speed').max = on ? 160 : 255;
   if (Number($('speed-out').textContent) > Number($('speed').value)) setSpeed($('speed').value);
-  if (on) { openTab('drive'); $('show-addons').checked = false; $('show-addons').dispatchEvent(new Event('change')); if (!settings.brake) change({ brake: true }); }
+  if (on) { if (document.querySelector('[aria-selected=true]').classList.contains('adv')) openTab('drive'); $('show-addons').checked = false; $('show-addons').dispatchEvent(new Event('change')); if (!settings.brake) change({ brake: true }); }
 }
 $('beginner').addEventListener('change', beginner);
 $('show-addons').checked = store.get('addons', false);
@@ -275,12 +284,12 @@ $('rec').addEventListener('click', () => {
   showSteps(); notices();
 });
 $('play').addEventListener('click', () => {
-  if (player) return halt();
+  if (player?.steps) return halt();
   release(); send('halt');
   if (routine.speed) { $('speed').value = routine.speed; setSpeed($('speed').value); }
   const act = {
     vec: Moves.vec, drive: (v) => { routineVec = v; resolve(); },
-    event: (n) => n === 'horn' ? send('horn') : n.startsWith('tune') ? send('tune', Number(n[4])) : send('lights', n === 'lightsOn'),
+    event: (n) => n === 'horn' ? send('horn') : n.startsWith('tune') ? send('tune', Number(n[4])) : send('lights', n === 'lightsOn' ? 1 : 0),
   };
   player = new Player(routine.steps.map((s) => ({ ...s })), act, {
     loop: $('loop').checked,
@@ -332,9 +341,9 @@ function notices() {
   $('notice').textContent = !on ? '' : problem ? PROBLEMS[problem] || problem
     : sensors?.overEdge && sensors.edgeOn ? 'Edge guard stopped the car. Reverse to get clear.'
     : sensors?.braking ? 'Auto-brake is on. Turn, slide or back up.'
-    : recorder ? 'Recording. Drive the route, then finish recording.' : player ? 'Playing a routine. Press Space to stop.'
+    : recorder ? 'Recording. Drive the route, then finish recording.' : player ? `${player.steps ? 'Playing a routine' : 'Dancing'}. Press Space to stop.`
     : state.tune ? 'Playing a tune. The car can\'t drive until it finishes.'
-    : state.mode ? `${MODE_NAMES[state.mode]}. Press Space to stop.` : '';
+    : state.mode && state.mode !== 'guard' ? `${MODE_NAMES[state.mode]}. Press Space to stop.` : '';
 }
 
 const ERRORS = {
@@ -343,6 +352,7 @@ const ERRORS = {
   timeout: 'No answer from the car. Check this computer is on the ESP32-CAR network.',
 };
 const MODE_NAMES = { avoid: 'Avoiding obstacles', follow: 'Following whatever is in front', line2: 'Following a line', line3: 'Following a line' };
+const LATEST = 2.3;
 const DEFAULT_HINT = $('hint').innerHTML;
 
 let seenProblem = 0, problemTimer;
@@ -352,19 +362,19 @@ window.car.on('state', (s) => {
   const on = s.status === 'online';
   document.body.classList.toggle('enhanced', !!s.enhanced);
   $('status').textContent = on ? (s.practice ? 'Practice car' : 'Connected') : s.status === 'connecting' ? 'Connecting…' : 'Not connected';
-  $('connect-form').hidden = on; $('disconnect').hidden = !on;
-  $('connect').disabled = s.status === 'connecting';
+  document.body.classList.toggle('offline', !on);
+  $('connect').disabled = s.status === 'connecting'; $('connect').textContent = s.status === 'connecting' ? 'Connecting…' : 'Connect';
   if (s.error) $('hint').textContent = ERRORS[s.error] || `Could not reach the car (${s.error}). Check this computer is on the ESP32-CAR network.`;
   else $('hint').innerHTML = DEFAULT_HINT;
   if (!on && was === 'online') { release(); if (recorder) $('rec').click(); showCamera(false); sensors = null; echoes.clear(); $('head').removeAttribute('transform'); }
-  if (on !== (was === 'online')) { $('tabs').hidden = !on; openTab(tabNow()); if (settings.edge) { settings.edge = false; showSettings(); send('set', { edge: false }); } }
+  if (on !== (was === 'online')) { openTab(on ? 'drive' : tabNow()); dirty = true; if (settings.edge) { settings.edge = false; showSettings(); send('set', { edge: false }); } }
   $('radar').hidden = !s.enhanced;
   $('speed').value = s.speed; $('speed-out').textContent = s.speed;
-  $('program').textContent = s.practice ? 'This is the practice car.' : s.enhanced ? `Running acebot ${s.version}.` : 'Running the ACEBOTT program. The acebot car program adds radar, auto-brake, a horn and more. See firmware/README.md.';
+  $('program').textContent = s.practice ? 'This is the practice car.' : s.enhanced ? `Running acebot ${s.version}.${parseFloat(s.version) < LATEST ? ` Version ${LATEST} adds guard mode and separate lights. Steps are in firmware/README.md.` : ''}` : 'Running the ACEBOTT program. The acebot car program adds radar, auto-brake, a horn and more. See firmware/README.md.';
   $('servo-name').textContent = s.enhanced ? 'Turn head' : 'Tilt servo';
-  $('lights').setAttribute('aria-pressed', !!s.lights); $('car').classList.toggle('lit', !!s.lights);
+  $('lights').setAttribute('aria-pressed', !!s.lights); all('.lamp').forEach((l, i) => l.classList.toggle('lit', s.lights === 1 || s.lights === i + 2));
   all('[data-signal]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.signal) === s.signal));
-  all('[data-mode]').forEach((b) => { b.setAttribute('aria-pressed', b.dataset.mode === s.mode); b.disabled = !!s.tune; });
+  all('[data-mode]').forEach((b) => { b.setAttribute('aria-pressed', isMode(b.dataset.mode)); b.disabled = !!s.tune; });
   all('[data-tune]').forEach((b) => { b.setAttribute('aria-pressed', Number(b.dataset.tune) === s.tune); b.disabled = !!s.tune; });
   const slide = Moves.nearest({ ...s.vec, r: 0 }), spin = s.vec.r < 0 ? 'spinLeft' : s.vec.r > 0 ? 'spinRight' : null;
   all('[data-dir]').forEach((b) => b.classList.toggle('on', b.dataset.dir === slide || b.dataset.dir === spin));

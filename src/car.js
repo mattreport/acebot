@@ -26,7 +26,7 @@ class Car extends EventEmitter {
     clearTimeout(this.nudgeTimer);
     clearTimeout(this.tuneTimer);
     this.sentDrive = null;
-    this.state = { status: 'offline', dir: 'stop', vec: STILL, mode: null, tune: null, signal: 0, enhanced: false, version: null, wifi: null, problem: null, lights: false, speed: 200, error: null };
+    this.state = { status: 'offline', dir: 'stop', vec: STILL, mode: null, tune: null, signal: 0, enhanced: false, version: null, wifi: null, problem: null, lights: 0, speed: 200, error: null };
   }
 
   update(patch) {
@@ -113,6 +113,7 @@ class Car extends EventEmitter {
       this.emit('sensors', { front, line: [l, m, r], onTape: [1, 2, 4].map((b) => !!(tape & b)),
         braking: !!(flags & 1), overEdge: !!(flags & 2), tapeReady: !!(flags & 4), edgeReady: !!(flags & 8), edgeOn: !!(flags & 16) });
     } else if (kind === 'L') this.emit('step', Number(f[0]));
+    else if (kind === 'G') this.emit('guard', { stage: f[0], deg: Number(f[1]), mm: Number(f[2]) });
     else if (kind === 'W') this.update({ wifi: { status: f[0], ip: f[1] || null } });
     else if (kind === 'E') this.update({ problem: { code: f[0], at: Date.now() } });
   }
@@ -222,6 +223,14 @@ class Car extends EventEmitter {
     this.update({ mode });
   }
 
+  // Sit still, learn the room, and sound the alarm if something comes within `cm`.
+  guard({ cm = 100, silent = false, delay = 5 } = {}) {
+    if (!this.online || !this.state.enhanced) return;
+    this.halt();
+    this.extra(ACTION.GUARD, clamp(cm, 20, 200), silent ? 1 : 0, clamp(delay, 0, 30));
+    this.update({ mode: 'guard' });
+  }
+
   setSpeed(value) {
     const speed = clamp(value, 0, 255);
     if (this.online) {
@@ -233,10 +242,13 @@ class Car extends EventEmitter {
     if (this.state.enhanced && this.state.dir !== 'stop') this.drive(this.state.vec);
   }
 
-  setLights(on) {
+  // 0 off, 1 both, 2 left, 3 right. The stock program lights both for any of them.
+  setLights(which) {
     if (!this.online) return;
-    this.runKeepingMode(DEVICE.LIGHTS, on ? 1 : 0);
-    this.update({ lights: !!on });
+    const lights = clamp(which, 0, 3);
+    if (lights === this.state.lights) return;
+    this.runKeepingMode(DEVICE.LIGHTS, lights);
+    this.update({ lights });
   }
 
   // The stock program ignores everything until a tune ends, so never start one while moving.

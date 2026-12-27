@@ -11,7 +11,7 @@
 #include "motion.h"
 #include "sounds.h"
 
-const char *VERSION = "2.2";
+const char *VERSION = "2.3";
 const char *AP_NAME = "ESP32-CAR", *AP_PASS = "12345678";   // same as stock
 
 // ---- Pins, ACEBOTT-ESP32-Car-Shield-V2.0
@@ -281,7 +281,7 @@ void calibrate(uint8_t what) {
 }
 
 // ================================================================ Lights
-bool lightsOn = false;
+uint8_t lamps = 0;                     // bit 0 left, bit 1 right
 uint8_t signalMode = 0;                // 0 off, 1 left, 2 right, 3 both
 uint32_t winkUntil = 0;
 void lightsTick(uint32_t now, const Vec &going) {
@@ -291,7 +291,7 @@ void lightsTick(uint32_t now, const Vec &going) {
     if (abs(side) > 40) sig = side < 0 ? 1 : 2;
   }
   const bool phase = now / 350 % 2;
-  bool l = sig & 1 ? phase : lightsOn, r = sig & 2 ? phase : lightsOn;
+  bool l = sig & 1 ? phase : lamps & 1, r = sig & 2 ? phase : lamps & 2;
   if ((int32_t)(winkUntil - now) > 0) l = r = now / 90 % 2;
   if (swapLights) { const bool t = l; l = r; r = t; }
   static int shown = -1;
@@ -329,7 +329,7 @@ uint32_t lastBusy = 0, shootUntil = 0;
 int step = 0; uint32_t stepAt = 0; int seenRight = 0;   // obstacle avoidance
 int lineTurn = 0; uint32_t lineSeen = 0;
 
-void halt() { mode = 0; want = {0, 0, 0}; braking = false; step = 0; }
+void halt() { if (mode == ACT_GUARD) { song = nullptr; winkUntil = 0; } mode = 0; want = {0, 0, 0}; braking = false; step = 0; }
 void followReset();
 void setMode(uint8_t m) { halt(); followReset(); mode = m; step = 0; stepAt = millis(); lineSeen = 0; lineTurn = 0; }
 
@@ -427,6 +427,75 @@ Vec avoidVec(uint32_t now) {
   return {0, 0, 0};
 }
 
+// Guard: learn how far away everything is, then sound the alarm if something comes
+// closer than that. The car itself never moves.
+constexpr int GUARD_LOOKS = 15, GUARD_PASSES = 3, GUARD_CLOSER_MM = 150, NOTHING = 9999;
+constexpr uint32_t GUARD_ALARM_MS = 3600;
+enum { GUARD_WAIT, GUARD_LEARN, GUARD_WATCH, GUARD_ALARM };
+struct {
+  uint8_t stage; bool silent; int nearMm;
+  int look, dir, pass, sure, base[GUARD_LOOKS];
+  uint32_t until, lastAlarm; int lastLook, repeats;
+} grd;
+
+bool guardNext() {   // true at the end of each sweep
+  grd.look += grd.dir;
+  if (grd.look > 0 && grd.look < GUARD_LOOKS - 1) return false;
+  grd.dir = -grd.dir;
+  return true;
+}
+
+// Data: distance to care about in cm, 1 for lights only, seconds to wait first
+void guardStart(const Cmd &c) {
+  setMode(ACT_GUARD);
+  grd = {};
+  grd.nearMm = constrain(c.at(1), 20, 200) * 10; grd.silent = c.at(2);
+  grd.dir = 1; grd.lastLook = -9;
+  grd.until = millis() + min((int)c.at(3), 30) * 1000;
+  say("G,waiting\n");
+}
+
+void guardTick(uint32_t now) {
+  if (grd.stage == GUARD_WAIT) {
+    headTo(90);
+    if ((int32_t)(now - grd.until) < 0) return;
+    grd.stage = GUARD_LEARN; say("G,learning\n");
+  }
+  if (grd.stage == GUARD_ALARM) {
+    if ((int32_t)(now - grd.until) < 0) return;   // keep staring at it
+    grd.stage = GUARD_WATCH; say("G,watching\n");
+  }
+  headTo(20 + grd.look * 10);
+  if (!freshPing || pingDeg != head) return;
+  const int i = grd.look, mm = pingMm ? pingMm : NOTHING;
+  if (grd.stage == GUARD_LEARN) {
+    grd.base[i] = grd.pass && grd.base[i] ? min(grd.base[i], mm) : mm;
+    if (guardNext() && ++grd.pass >= GUARD_PASSES) {
+      grd.stage = GUARD_WATCH; say("G,watching\n");
+      if (!grd.silent) play(OKAY);
+    }
+    return;
+  }
+  // The beam is wide, so compare with the looks on either side as well.
+  int usual = grd.base[i];
+  if (i) usual = min(usual, grd.base[i - 1]);
+  if (i < GUARD_LOOKS - 1) usual = min(usual, grd.base[i + 1]);
+  if (mm > grd.nearMm || mm + GUARD_CLOSER_MM > usual) { grd.sure = 0; guardNext(); return; }
+  if (++grd.sure < 3) return;                     // look again before crying wolf
+  grd.sure = 0;
+  grd.stage = GUARD_ALARM; grd.until = now + GUARD_ALARM_MS;
+  winkUntil = grd.until;
+  if (!grd.silent) play(SIREN);
+  say("G,alarm,%d,%d\n", pingDeg, mm);
+  // Something left in the same spot becomes part of the room after three alarms.
+  grd.repeats = abs(i - grd.lastLook) <= 1 && now - grd.lastAlarm < 12000 ? grd.repeats + 1 : 1;
+  grd.lastLook = i; grd.lastAlarm = now;
+  if (grd.repeats >= 3) {
+    for (int k = max(0, i - 2); k <= min(GUARD_LOOKS - 1, i + 2); k++) grd.base[k] = min(grd.base[k], mm);
+    grd.repeats = 0;
+  }
+}
+
 // The cat only moves its head, never the wheels.
 void catTick(uint32_t now) {
   static uint32_t nextLook = 0, startleOk = 0;
@@ -447,6 +516,7 @@ void catTick(uint32_t now) {
 
 void aimHead(uint32_t now, bool forward) {
   static int sweep = 10;
+  if (mode == ACT_GUARD) { guardTick(now); return; }
   if (mode == ACT_AVOID || mode == ACT_FOLLOW) return;   // these aim it themselves
   if (mode || (forward && brakeOn)) { headTo(90); return; }
   if (radarOn) {
@@ -489,7 +559,7 @@ void onRun(uint8_t dev, uint8_t val) {
   switch (dev) {
     case DEV_MOTOR: mode = 0; want = vecFromCode(val, speedNow); break;
     case DEV_SPEED: speedNow = val; break;
-    case DEV_LIGHTS: lightsOn = val; break;
+    case DEV_LIGHTS: lamps = val == 1 ? 3 : val == 2 ? 1 : val == 3 ? 2 : 0; break;   // both, left, right, off
     case DEV_SERVO: headHold = constrain(val, 10, 170); break;
     case DEV_SHOOT: digitalWrite(PIN_SHOOT, HIGH); shootUntil = millis() + 150; break;
     case DEV_TUNE: {
@@ -536,6 +606,7 @@ void handle(const Cmd &c) {
     case ACT_SOUND: play(c.at(1) == 2 ? CHIRP : HORN); break;
     case ACT_HEAD: headHold = constrain(c.at(1), 10, 170); break;
     case ACT_LOOP: onLoop(c); break;
+    case ACT_GUARD: guardStart(c); break;
     case ACT_NOTE: liveNote = c.at(1); liveEnd = millis() + 3000; break;
     case ACT_SIGNAL: signalMode = c.at(1) & 3; break;
   }

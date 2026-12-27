@@ -32,7 +32,8 @@ The app works with either program and detects which one the car has.
 | Radar and auto-brake | No | Yes |
 | Line sensor readings and tuning, edge guard | No | Yes |
 | Curves, and speed that follows a gamepad stick | No | Yes |
-| Turn signals, horn, cat, your own music | No | Yes |
+| Turn signals, horn, cat, your own music, guard | No | Yes |
+| Dances | Yes, with music on the computer | Yes |
 | Driving over your home Wi-Fi | No | Yes |
 
 To load the acebot program, see [firmware/README.md](firmware/README.md). It covers backing up the original first.
@@ -70,6 +71,8 @@ The camera, shooter and tilt controls are hidden until you tick the box in Setup
 - **Cat:** when idle, it looks around, stares at the nearest thing, and chirps if you get close. It never moves the wheels.
 - **Routines:** record your driving or build a list of steps, then replay or repeat it. Any key takes over, and so does leaving the window. Replays drift, because the car can't measure how far it has gone.
 - **Music:** draw a loop of up to 16 steps, set the tempo and notes, then save it. Loops keep playing while you drive, until you press Stop loop. Hold a note name to play it live. You can also play on the computer to try things out. The buzzer plays one note at a time and has no volume control.
+- **Dance:** eight beats of moves, lights and head turns, in time with any loop. Pick your own, or press Surprise me. Any drive key takes over.
+- **Guard:** the car sits still, learns the room, then sounds a siren and flashes when something new comes within the distance you set. Each alarm is listed in the app. Something left in the same spot is accepted as part of the room after about three alarms. It covers the front half only, and the app has to stay open. It's a toy, not a security system.
 - **Beginner mode:** caps the speed, keeps auto-brake on and hides most buttons.
 - **Home Wi-Fi:** the car joins your network and keeps its own running too. The password is stored unencrypted on the car. Anyone on that network can connect to the car.
 
@@ -141,6 +144,7 @@ The acebot program adds these. ACEBOTT's program ignores them.
 | `26` | 0 off, 1 left, 2 right, 3 both | Turn signals |
 | `27` `28` | name length, name, password | Join or forget home Wi-Fi |
 | `29` | 1 play or 3 play joined, step length in ms (2 bytes), then a note per step | Play a loop. 0 stops it |
+| `2B` | distance in cm, 1 for no siren, seconds to wait | Guard. Standby ends it |
 | `2A` | note | Play a note for up to 3 seconds. 0 stops it |
 
 Notes are MIDI numbers, where 60 is middle C. The range is 48 to 96, and 0 is a rest.
@@ -152,6 +156,7 @@ Replies are lines of text:
 | `H,version` | Answer to hello |
 | `P,angle,mm` | One distance reading. 0 means no echo |
 | `T,front,left,middle,right,tape,flags,mode` | Sensor summary, about 6 times a second |
+| `G,stage,angle,mm` | Guard: waiting, learning, watching or alarm |
 | `L,step` | The loop reached this step |
 | `W,status,address` | Home Wi-Fi status |
 | `E,code` | Something was refused, and why |
@@ -162,7 +167,7 @@ Devices for action `01`:
 | --- | --- |
 | `02` Tilt servo | Angle, 0 to 180 |
 | `03` Tune | 1 to 4 |
-| `05` Lights | 0 off, 1 on |
+| `05` Lights | 0 off, 1 both. The acebot program adds 2 left, 3 right |
 | `08` Shooter | Ignored |
 | `0C` Motors | 0 stop, 1 forward, 2 back, 3 left, 4 right, 5 forward left, 6 back left, 7 forward right, 8 back right, 9 spin left, 10 spin right |
 | `0D` Speed | 0 to 255, used from the next move onward |
@@ -201,7 +206,9 @@ Left alone, the car keeps doing the last thing it was told. The app guards again
 | `src/car.js` | Connection, commands and safety stops |
 | `src/moves.js` | Moves, and which wheels they use |
 | `src/routines.js` | Recording and playing routines |
-| `src/music.js`, `src/ui-music.js` | Scales and loops, and the Music tab |
+| `src/music.js`, `src/ui-music.js` | Scales and loops, and the Music page |
+| `src/dance.js`, `src/ui-dance.js` | Dances, and the Dance page |
+| `src/ui-guard.js` | The Guard page |
 | `src/practice-car.js` | Pretend car in a pretend room |
 | `src/main.js`, `src/preload.js` | App startup, and the link between window and driver |
 | `src/ui.js`, `src/index.html`, `src/style.css` | The window |

@@ -8,6 +8,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { Car } = require('../src/car');
+const Moves = require('../src/moves');
+const { Dancer, STARTERS } = require('../src/dance');
 const { DIR, frame, packet } = require('../src/protocol');
 
 const host = path.join(__dirname, '../firmware/host');
@@ -202,6 +204,50 @@ run('music stops when the computer goes away, and a held note cannot stick', asy
   await wait(300); car.note(69); await wait(3200); assert.strictEqual((await look()).tone, 0);
   car.loop({ notes: [69, 69], ms: 200, join: true }); await wait(80); assert.strictEqual((await look()).tone, 440);
   clearInterval(car.keepalive); await wait(1900); assert.strictEqual((await look()).tone, 0);
+});
+
+run('a dance keeps time with the music on the real car program', async (t) => {
+  const { car, look } = await rig(t, { settings: { brake: true } });
+  const act = { vec: Moves.vec, drive: (v) => car.drive(v), lights: (n) => car.setLights(n), head: (d) => car.look(d) };
+  const at = [], d = new Dancer(STARTERS['Side shuffle'], act, { onBeat: () => at.push(Date.now()) });
+  let n = 0; car.on('step', () => { if (n++ % 2 === 0) d.beat(460); });
+  car.loop({ notes: Array(16).fill(69), ms: 230, join: false });
+  const seen = []; for (const end = Date.now() + 3900; Date.now() < end;) { await wait(25); const s = signs((await look()).wheels).join(); if (seen.at(-1) !== s) seen.push(s); }
+  const moves = seen.filter((s) => /1/.test(s)); // left, right, left, right, then wiggle, rest, wiggle
+  assert.deepStrictEqual(moves.slice(0, 6), ['-1,1,1,-1', '1,-1,-1,1', '-1,1,1,-1', '1,-1,-1,1', '-1,-1,1,1', '1,1,-1,-1']);
+  const gaps = at.slice(1).map((v, i) => v - at[i]); assert.ok(gaps.every((g) => Math.abs(g - 460) < 60), String(gaps));
+  d.stop(); await wait(120); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('guard learns the room, raises the alarm for something new, and never moves', async (t) => {
+  const { car, world, look } = await rig(t);
+  const heard = []; car.on('guard', (g) => heard.push(g));
+  world('ahead 600'); world('left 1500'); world('right 1500');
+  car.guard({ cm: 100, delay: 1 }); await wait(700);
+  assert.deepStrictEqual(heard.map((g) => g.stage), ['waiting']); await wait(700); assert.strictEqual(heard.at(-1).stage, 'learning');
+  await wait(6500); assert.strictEqual(heard.at(-1).stage, 'watching', 'the wall already at 60 cm is not an alarm');
+  await wait(3500); assert.strictEqual(heard.at(-1).stage, 'watching');
+  world('left 1200'); await wait(3500); assert.strictEqual(heard.at(-1).stage, 'watching', 'closer, but still too far to matter');
+  world('left 500');
+  let siren = false, flash = new Set(), alarm;
+  for (let i = 0; i < 70; i++) { await wait(50); const s = await look(); siren ||= s.tone >= 880; if (heard.at(-1).stage === 'alarm') { alarm = heard.at(-1); flash.add(!!s.ledL); } assert.strictEqual(Math.abs(s.wheels[0]), 0); }
+  assert.ok(alarm && alarm.deg > 110 && Math.abs(alarm.mm - 500) < 80); assert.ok(siren); assert.strictEqual(flash.size, 2);
+  car.halt(); await wait(100); assert.strictEqual((await look()).tone, 0, 'stopping silences it');
+});
+
+run('guard accepts something left in place, and can be silent', async (t) => {
+  const { car, world, look } = await rig(t);
+  const alarms = []; car.on('guard', (g) => { if (g.stage === 'alarm') alarms.push(g); });
+  world('ahead 1500'); world('left 1500'); world('right 1500'); car.guard({ cm: 100, silent: true, delay: 0 }); await wait(6500);
+  world('ahead 400'); let loud = false;
+  for (let i = 0; i < 230; i++) { await wait(100); loud ||= (await look()).tone > 0; }
+  assert.ok(!loud); assert.ok(alarms.length >= 3 && alarms.length <= 6, `${alarms.length} alarms`);
+  const n = alarms.length; await wait(5000); assert.strictEqual(alarms.length, n);
+});
+
+run('each light can be lit alone', async (t) => {
+  const { car, look } = await rig(t);
+  for (const [v, l, r] of [[2, true, false], [3, false, true], [1, true, true], [0, false, false]]) { car.setLights(v); await wait(80); const s = await look(); assert.deepStrictEqual([!!s.ledL, !!s.ledR], [l, r], v); }
 });
 
 run('lights, turn signals and swapped sides', async (t) => {
