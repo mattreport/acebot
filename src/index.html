@@ -9,8 +9,6 @@
 <body>
 <main id="mat">
   <canvas id="grid" aria-hidden="true"></canvas>
-  <p id="notice" role="status"></p>
-
   <div id="ring">
     <button class="dir" data-dir="forwardLeft" aria-label="Forward left"><i style="--r:-45deg"></i></button>
     <button class="dir" data-dir="forward" aria-label="Forward"><i style="--r:0deg"></i><kbd>W</kbd></button>
@@ -21,16 +19,16 @@
       <rect x="52" y="22" width="96" height="196" rx="10" fill="#17191b"/>
       <rect x="62" y="84" width="76" height="92" rx="3" fill="#2a2e31"/>
       <rect x="72" y="184" width="56" height="26" rx="3" fill="#0a0b0c"/>
-      <rect x="86" y="48" width="28" height="26" rx="2" fill="#2467c9"/>
-      <rect x="66" y="26" width="68" height="17" rx="3" fill="#f7f8f6"/>
-      <circle cx="84" cy="34.500" r="6.500" fill="#8f999c"/><circle cx="116" cy="34.500" r="6.500" fill="#8f999c"/>
       <g stroke-width="3" fill="none" stroke-linecap="round">
-        <path d="M94 74 C92 84 82 88 80 98" stroke="#d8392b"/><path d="M100 74 C100 84 96 90 96 98" stroke="#17191b"/>
-        <path d="M106 74 C108 84 114 88 116 98" stroke="#2467c9"/>
+        <path d="M94 60 C92 78 82 86 80 98" stroke="#d8392b"/><path d="M100 60 C100 80 96 88 96 98" stroke="#59636a"/>
+        <path d="M106 60 C108 80 114 86 116 98" stroke="#2467c9"/>
       </g>
       <g fill="#f7f8f6"><rect x="74" y="98" width="12" height="9"/><rect x="92" y="98" width="12" height="9"/><rect x="110" y="98" width="12" height="9"/></g>
       <rect x="82" y="120" width="36" height="42" rx="2" fill="#9aa4a7"/>
       <g id="lamps"><circle cx="58" cy="28" r="5"/><circle cx="142" cy="28" r="5"/></g>
+      <g id="head"><rect x="88" y="42" width="24" height="24" rx="3" fill="#2467c9"/>
+        <path d="M64 50l3-20 13 10h40l13-10 3 20z" fill="#000" stroke="#59636a"/>
+        <rect x="72" y="28" width="20" height="14" rx="2" fill="#c4ccce"/><rect x="108" y="28" width="20" height="14" rx="2" fill="#c4ccce"/></g>
     </svg>
     <button class="dir" data-dir="right" aria-label="Slide right"><i style="--r:90deg"></i><kbd>D</kbd></button>
     <button class="dir" data-dir="backLeft" aria-label="Back left"><i style="--r:-135deg"></i></button>
@@ -42,58 +40,152 @@
     <button id="stop">Stop <kbd>Space</kbd></button>
     <button class="spin" data-dir="spinRight">Spin right <kbd>E</kbd></button>
   </div>
+  <p id="notice" role="status"></p>
 </main>
 
 <aside>
-  <figure id="camera" hidden><img id="feed" alt="Live view from the car's camera"><figcaption id="feed-note" hidden></figcaption></figure>
   <section id="link">
     <h1 id="status">Not connected</h1>
     <form id="connect-form">
       <p id="hint">Turn the car on, join its Wi-Fi network <b>ESP32-CAR</b> (password 12345678), then connect.</p>
+      <button class="primary" id="connect">Connect</button>
+      <button type="button" id="connect-home" hidden></button>
+      <button type="button" id="practice">Practice without the car</button>
       <details><summary>Car address</summary>
         <label>Address <input id="host" value="192.168.4.1" spellcheck="false"></label>
         <label>Port <input id="port" type="number" min="1" max="65535" value="100"></label>
       </details>
-      <button class="primary" id="connect">Connect</button>
-      <button type="button" id="practice">Practice without the car</button>
     </form>
     <button id="disconnect" hidden>Disconnect</button>
   </section>
 
-  <section>
-    <label class="row" for="speed"><span>Speed <kbd>- and =</kbd></span><output id="speed-out">200</output></label>
-    <input id="speed" type="range" min="100" max="255" value="200">
-  </section>
+  <figure id="camera" hidden><img id="feed" alt="Live view from the car's camera"><figcaption id="feed-note" hidden></figcaption></figure>
+  <figure id="radar" hidden><canvas id="scope" role="img" aria-label="Radar view ahead of the car"></canvas><figcaption id="ahead"></figcaption></figure>
 
-  <fieldset id="controls" disabled>
+  <div id="tabs" role="tablist" hidden>
+    <button role="tab" data-tab="drive" aria-selected="true" aria-controls="tab-drive">Drive</button>
+    <button role="tab" data-tab="sense" aria-selected="false" aria-controls="tab-sense">Sensors</button>
+    <button role="tab" data-tab="routine" aria-selected="false" aria-controls="tab-routine">Routines</button>
+    <button role="tab" data-tab="setup" aria-selected="false" aria-controls="tab-setup">Setup</button>
+  </div>
+
+  <div class="tab" id="tab-drive" role="tabpanel" hidden>
     <section>
+      <label class="row" for="speed"><span>Speed <kbd>- and =</kbd></span><output id="speed-out">200</output></label>
+      <input id="speed" type="range" min="100" max="255" value="200">
+    </section>
+    <section id="modes-box">
       <h2>Drive itself</h2>
       <div class="grid2" id="modes">
         <button data-mode="avoid" aria-pressed="false">Avoid obstacles</button>
         <button data-mode="follow" aria-pressed="false">Follow me</button>
-        <button data-mode="line2" aria-pressed="false" title="Uses the left and right line sensors">Follow line, 2 sensors</button>
-        <button data-mode="line3" aria-pressed="false" title="Uses all three line sensors">Follow line, 3 sensors</button>
+        <button data-mode="line2" aria-pressed="false">Follow line, 2 sensors</button>
+        <button data-mode="line3" aria-pressed="false">Follow line, 3 sensors</button>
       </div>
     </section>
     <section>
-      <h2>Lights and tunes</h2>
-      <button id="lights" aria-pressed="false">Lights <kbd>L</kbd></button>
+      <h2>Lights</h2>
+      <button class="wide" id="lights" aria-pressed="false">Lights <kbd>L</kbd></button>
+      <div class="grid3 plus" id="signals">
+        <button data-signal="1" aria-pressed="false">Left</button><button data-signal="3" aria-pressed="false">Hazards</button><button data-signal="2" aria-pressed="false">Right</button>
+      </div>
+      <label class="check plus"><input type="checkbox" data-set="autoSignal"> Signal turns by itself</label>
+    </section>
+    <section>
+      <h2>Sound</h2>
+      <button class="wide plus" id="horn">Horn <kbd>H</kbd></button>
       <div class="grid2" id="tunes">
         <button data-tune="1">Little Star</button><button data-tune="2">Jingle Bells</button>
         <button data-tune="3">Happy New Year</button><button data-tune="4">Old MacDonald</button>
       </div>
     </section>
-    <details id="addons"><summary>Add-on parts</summary>
-      <label class="row" for="servo"><span>Tilt servo</span><output id="servo-out">90°</output></label>
-      <input id="servo" type="range" min="0" max="180" value="90">
-      <button id="shoot">Shoot <kbd>F</kbd></button>
-      <label>Camera address <input id="cam-url" value="http://192.168.4.1/Stream" spellcheck="false"></label>
-      <button id="cam" aria-pressed="false">Show camera</button>
-      <label class="check"><input type="checkbox" id="nudge"> Nudge back before spinning, if spins won't start</label>
-    </details>
-  </fieldset>
-  <p id="pad">Plug in a gamepad to drive with its sticks.</p>
+  </div>
+
+  <div class="tab" id="tab-sense" role="tabpanel" hidden>
+    <p class="stock-note">This car runs the ACEBOTT program, which doesn't share what its sensors see. Load the acebot car program to use this tab. Steps are in firmware/README.md.</p>
+    <div class="plus stack">
+      <section>
+        <h2>Distance</h2>
+        <label class="check"><input type="checkbox" data-set="radar"> Sweep the radar when not driving forward</label>
+        <label class="check"><input type="checkbox" data-set="brake"> Auto-brake when driving forward</label>
+        <label class="row" for="brakeCm"><span>Stop this far away</span><output id="brakeCm-out"></output></label>
+        <input id="brakeCm" type="range" min="10" max="80" step="5">
+        <p class="small">It sees only straight ahead. Soft, thin or angled things can be missed.</p>
+      </section>
+      <section>
+        <h2>Line sensor</h2>
+        <div id="line"><div><b></b><span></span></div><div><b></b><span></span></div><div><b></b><span></span></div></div>
+        <p id="line-note" class="small"></p>
+        <div class="grid3" id="cal"><button data-cal="floor">Save floor</button><button data-cal="tape">Save tape</button><button data-cal="air">Save air</button></div>
+        <p class="small">Hold all three sensors over bare floor, then over tape, then lift the car, saving each.</p>
+        <button class="wide" data-cal="reset">Forget saved readings</button>
+        <label class="check"><input type="checkbox" data-set="edge"> Edge guard: stop when the floor disappears</label>
+        <p class="small">A helper, not a guarantee. Don't rely on it on tables or stairs.</p>
+      </section>
+      <section>
+        <h2>Cat</h2>
+        <label class="check"><input type="checkbox" data-set="cat"> Look around when idle, chirp up close</label>
+        <p class="small">Turn the radar sweep off to see it, since both move the head.</p>
+      </section>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-routine" role="tabpanel" hidden>
+    <section>
+      <div class="grid2"><button id="rec" aria-pressed="false">Record driving</button><button id="play" class="primary">Play</button></div>
+      <label class="check"><input type="checkbox" id="loop"> Repeat until stopped</label>
+    </section>
+    <section>
+      <ol id="steps"></ol>
+      <p id="steps-empty">No steps yet. Record yourself driving, or add moves below.</p>
+      <div class="add"><select id="add-what" aria-label="Move to add"></select><button id="add">Add step</button></div>
+      <button class="wide" id="clear">Clear steps</button>
+    </section>
+    <section>
+      <h2>Saved routines</h2>
+      <form class="add" id="save-form"><input id="routine-name" maxlength="40" aria-label="Routine name" placeholder="Name this routine"><button>Save</button></form>
+      <ul id="saved"></ul>
+      <p class="small">Replays drift. The car can't measure how far it has gone.</p>
+    </section>
+  </div>
+
+  <div class="tab" id="tab-setup" role="tabpanel" hidden>
+    <section>
+      <h2>Car program</h2>
+      <p id="program"></p>
+      <label class="check stock-only"><input type="checkbox" id="nudge"> Nudge back before spinning, if spins won't start</label>
+      <label class="check plus"><input type="checkbox" data-set="swapLights"> Swap left and right lights</label>
+    </section>
+    <section class="plus">
+      <h2>Home Wi-Fi</h2>
+      <p id="wifi-now"></p>
+      <form id="wifi-form">
+        <label>Network name <input id="ssid" maxlength="32" autocomplete="off" spellcheck="false"></label>
+        <label>Password <input id="wifi-pass" type="password" maxlength="63" autocomplete="off"></label>
+        <button>Join</button>
+      </form>
+      <button class="wide" id="wifi-forget">Forget home Wi-Fi</button>
+      <p class="small">Use a 2.4 GHz network. The name and password are stored on the car, not on this computer. Anyone on that network can then connect to the car.</p>
+    </section>
+    <section>
+      <label class="check"><input type="checkbox" id="show-addons"> Show camera, shooter and tilt controls</label>
+      <div id="addons" hidden>
+        <label class="row" for="servo"><span id="servo-name">Tilt servo</span><output id="servo-out">90°</output></label>
+        <input id="servo" type="range" min="10" max="170" value="90">
+        <button class="wide" id="shoot">Shoot <kbd>F</kbd></button>
+        <label>Camera address <input id="cam-url" value="http://192.168.4.1/Stream" spellcheck="false"></label>
+        <button class="wide" id="cam" aria-pressed="false">Show camera</button>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <label class="check"><input type="checkbox" id="beginner"> Beginner mode: slower, fewer buttons</label>
+    <p id="pad">Plug in a gamepad to drive with its sticks.</p>
+  </footer>
 </aside>
+<script src="moves.js"></script>
+<script src="routines.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

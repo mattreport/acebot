@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('car', {
   send: (name, arg) => ipcRenderer.send('command', name, arg),
-  onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s)),
+  on: (name, fn) => { if (['state', 'ping', 'sensors'].includes(name)) ipcRenderer.on(name, (_e, v) => fn(v)); },
 });

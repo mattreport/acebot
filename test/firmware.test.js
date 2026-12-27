@@ -1,0 +1,197 @@
+// Runs the actual car program (firmware/acebot_car) on this computer with
+// pretend sensors, and drives it with the app's own driver. Needs g++.
+const test = require('node:test');
+const assert = require('node:assert');
+const { spawn, spawnSync } = require('node:child_process');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+const { Car } = require('../src/car');
+const { DIR, frame, packet } = require('../src/protocol');
+
+const host = path.join(__dirname, '../firmware/host');
+const bin = path.join(os.tmpdir(), `acebot-host-${process.pid}`);
+const built = spawnSync('g++', ['-std=gnu++20', '-O1', '-w', `-I${host}`, path.join(host, 'host.cpp'), '-o', bin, '-lpthread'], { encoding: 'utf8' });
+const skip = built.error ? 'g++ is not installed' : false;
+if (!skip) assert.strictEqual(built.status, 0, built.stderr);
+const run = (name, fn) => test(name, { skip }, fn);
+test.after(() => require('node:fs').rmSync(bin, { force: true }));
+
+async function rig(t, { connect = true, settings = {} } = {}) {
+  const proc = spawn(bin, { stdio: ['pipe', 'pipe', 'inherit'] });
+  const waiting = []; let port, text = '';
+  const ready = new Promise((ok) => proc.stdout.on('data', (d) => {
+    text += d; const lines = text.split('\n'); text = lines.pop();
+    for (const l of lines) if (l.startsWith('PORT')) ok(port = Number(l.slice(5))); else waiting.shift()?.(JSON.parse(l));
+  }));
+  await ready;
+  const world = (s) => proc.stdin.write(s + '\n');
+  const look = () => new Promise((ok) => { waiting.push(ok); world('?'); });
+  const car = new Car();
+  Object.assign(car.settings, { radar: false, autoSignal: false }, settings);
+  let sensors = null; const pings = [], problems = [];
+  car.on('sensors', (s) => { sensors = s; }); car.on('ping', (p) => pings.push(p));
+  car.on('state', (s) => { if (s.problem && problems.at(-1) !== s.problem.code) problems.push(s.problem.code); });
+  t.after(() => { car.disconnect(); proc.kill('SIGKILL'); });
+  if (connect) { car.connect('127.0.0.1', port, 255); await wait(500); assert.ok(car.state.enhanced); }
+  return { car, world, look, port, pings, problems, proc, sensors: () => sensors };
+}
+// Keep confirming a move, as the window does
+async function hold(car, move, ms) { for (const end = Date.now() + ms; Date.now() < end;) { car.drive(move); await wait(50); } }
+const signs = (w) => w.map(Math.sign); // front left, rear left, front right, rear right
+
+run('every move turns the right wheels', async (t) => {
+  const { car, look } = await rig(t, { settings: { brake: false } });
+  const expect = { forward: [1, 1, 1, 1], back: [-1, -1, -1, -1], left: [-1, 1, 1, -1], right: [1, -1, -1, 1],
+    forwardLeft: [0, 1, 1, 0], forwardRight: [1, 0, 0, 1], backLeft: [-1, 0, 0, -1], backRight: [0, -1, -1, 0],
+    spinLeft: [-1, -1, 1, 1], spinRight: [1, 1, -1, -1] };
+  for (const [m, w] of Object.entries(expect)) { await hold(car, m, 150); assert.deepStrictEqual(signs((await look()).wheels), w, m); }
+  await hold(car, 'curveRight', 150);
+  const [fl, , fr] = (await look()).wheels; assert.ok(fl > fr && fr > 0, 'a curve drives both sides, one faster');
+  car.drive('stop'); await wait(80); assert.deepStrictEqual((await look()).wheels.map(Math.abs), [0, 0, 0, 0]);
+});
+
+run('the ACEBOTT phone app still works: stock commands, no unexpected replies', async (t) => {
+  const { look, port } = await rig(t, { connect: false });
+  const s = net.connect(port, '127.0.0.1'); let heard = 0; s.on('data', (d) => { heard += d.length; });
+  t.after(() => s.destroy());
+  s.write(packet(1, 0x0d, 255));
+  for (const [m, w] of [['forward', [1, 1, 1, 1]], ['left', [-1, 1, 1, -1]], ['spinRight', [1, 1, -1, -1]]]) {
+    s.write(packet(1, 0x0c, DIR[m])); await wait(150); assert.deepStrictEqual(signs((await look()).wheels), w, m);
+  }
+  assert.strictEqual(heard, 0);
+  s.destroy(); await wait(150); assert.deepStrictEqual(signs((await look()).wheels.map(Math.abs)), [0, 0, 0, 0], 'stops on hang-up');
+});
+
+run('auto-brake stops for a wall, allows reverse, then drives again', async (t) => {
+  const { car, world, look, sensors } = await rig(t);
+  world('ahead 1500'); await hold(car, 'forward', 500);
+  const fast = (await look()).wheels[0]; assert.strictEqual(fast, 100);
+  world('ahead 400'); await hold(car, 'forward', 300);
+  const slow = (await look()).wheels[0]; assert.ok(slow > 0 && slow < fast, 'slows down first');
+  world('ahead 200'); await hold(car, 'forward', 300);
+  assert.strictEqual(Math.abs((await look()).wheels[0]), 0); assert.ok(sensors().braking);
+  await hold(car, 'back', 150); assert.ok((await look()).wheels[0] < 0);
+  world('ahead 0'); await hold(car, 'forward', 700); assert.strictEqual((await look()).wheels[0], 100, 'no echo means clear');
+});
+
+run('auto-brake looks ahead before moving when the radar was looking away', async (t) => {
+  const { car, world, look, pings } = await rig(t, { settings: { radar: true } });
+  world('ahead 150'); world('left 900'); world('right 700'); await wait(1800);
+  const seen = pings.map((p) => p.deg); assert.ok(Math.min(...seen) <= 30 && Math.max(...seen) >= 150, 'sweeps');
+  assert.ok(pings.some((p) => p.deg > 120 && Math.abs(p.mm - 900) < 80));
+  assert.ok(pings.some((p) => p.deg < 60 && Math.abs(p.mm - 700) < 80));
+  for (let i = 0; i < 12; i++) { car.drive('forward'); await wait(50); assert.strictEqual(Math.abs((await look()).wheels[0]), 0, 'never lurches'); }
+  assert.strictEqual((await look()).head, 90);
+});
+
+run('car stops by itself when the computer goes silent', async (t) => {
+  const { car, look } = await rig(t, { settings: { brake: false } });
+  await hold(car, 'forward', 150);
+  clearInterval(car.keepalive); clearTimeout(car.watchdog);
+  assert.ok((await look()).wheels[0] > 0);
+  await wait(1700); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('app notices when the car goes silent', async (t) => {
+  const { car, proc } = await rig(t);
+  proc.kill('SIGSTOP'); await wait(3200);
+  assert.strictEqual(car.state.status, 'offline'); assert.strictEqual(car.state.error, 'lost');
+});
+
+run('a second controller cannot take over', async (t) => {
+  const { car, look, port } = await rig(t);
+  const s = net.connect(port, '127.0.0.1'); t.after(() => s.destroy());
+  s.on('error', () => {}); s.write(packet(1, 0x0c, 1)); await wait(300);
+  assert.strictEqual(Math.abs((await look()).wheels[0]), 0); assert.ok(car.online);
+});
+
+run('line sensors learn a floor brighter or darker than the tape', async (t) => {
+  const { car, world, sensors, problems } = await rig(t);
+  world('line 3900 3900 3900'); await wait(50); car.calibrate('floor'); await wait(250);
+  car.calibrate('tape'); await wait(300); assert.ok(problems.includes('tape-same')); assert.ok(!sensors().tapeReady);
+  world('line 1500 1600 1700'); await wait(50); car.calibrate('tape'); await wait(300); assert.ok(sensors().tapeReady);
+  world('line 3900 1600 3900'); await wait(300); assert.deepStrictEqual(sensors().onTape, [false, true, false]);
+});
+
+run('line following steers toward the tape and gives up when lost', async (t) => {
+  const { car, world, look } = await rig(t, { settings: { brake: false } });
+  world('line 1000 3000 1000'); car.setMode('line3'); await wait(200);
+  assert.deepStrictEqual(signs((await look()).wheels), [1, 1, 1, 1]);
+  world('line 3000 1000 1000'); await wait(150); assert.deepStrictEqual(signs((await look()).wheels), [-1, -1, 1, 1]);
+  world('line 1000 1000 1000'); await wait(300); assert.deepStrictEqual(signs((await look()).wheels), [-1, -1, 1, 1], 'keeps looking');
+  await wait(1300); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('edge guard refuses to arm uncalibrated, then stops at an edge but allows reverse', async (t) => {
+  const { car, world, look, sensors, problems } = await rig(t, { settings: { brake: false } });
+  car.set({ edge: true }); await wait(250); assert.ok(problems.includes('edge-uncalibrated'));
+  world('line 1000 1000 1000'); await wait(50); car.calibrate('floor'); await wait(200);
+  world('line 4095 4095 4095'); await wait(50); car.calibrate('air'); await wait(200);
+  world('line 1000 1000 1000'); car.set({ edge: true }); await wait(300); assert.ok(sensors().edgeOn);
+  await hold(car, 'forward', 150); assert.ok((await look()).wheels[0] > 0);
+  world('line 4095 4095 1000'); await hold(car, 'forward', 150); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+  await hold(car, 'spinLeft', 150); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+  await hold(car, 'back', 150); assert.ok((await look()).wheels[0] < 0);
+});
+
+run('obstacle avoidance backs up and turns toward the open side', async (t) => {
+  const { car, world, look } = await rig(t);
+  world('ahead 1500'); world('left 1200'); world('right 300'); car.setMode('avoid'); await wait(400);
+  assert.deepStrictEqual(signs((await look()).wheels), [1, 1, 1, 1]);
+  world('ahead 200'); const seen = [];
+  for (let i = 0; i < 40; i++) { await wait(50); seen.push(signs((await look()).wheels).join()); }
+  assert.ok(seen.includes('-1,-1,-1,-1')); assert.ok(seen.includes('-1,-1,1,1'), 'turns left'); assert.ok(!seen.includes('1,1,-1,-1'));
+  car.halt(); await wait(80); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('follow keeps its distance', async (t) => {
+  const { car, world, look } = await rig(t);
+  world('ahead 400'); car.setMode('follow'); await wait(350); assert.ok((await look()).wheels[0] > 0);
+  world('ahead 100'); await wait(250); assert.ok((await look()).wheels[0] < 0);
+  world('ahead 165'); await wait(300); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('tunes no longer block driving, and Stop works during one', async (t) => {
+  const { car, look } = await rig(t, { settings: { brake: false } });
+  car.playTune(1); await hold(car, 'forward', 250);
+  const s = await look(); assert.ok(s.tone > 0); assert.ok(s.wheels[0] > 0);
+  car.halt(); await wait(80); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
+});
+
+run('lights, turn signals and swapped sides', async (t) => {
+  const { car, look } = await rig(t);
+  car.setLights(true); await wait(80); let s = await look(); assert.ok(s.ledL && s.ledR);
+  car.setLights(false); car.signal(1); const l = new Set(), r = new Set();
+  for (let i = 0; i < 20; i++) { await wait(50); s = await look(); l.add(!!s.ledL); r.add(!!s.ledR); }
+  assert.strictEqual(l.size, 2); assert.deepStrictEqual([...r], [false]);
+  car.set({ swapLights: true }); await wait(80); r.clear();
+  for (let i = 0; i < 20; i++) { await wait(50); r.add(!!(await look()).ledR); }
+  assert.strictEqual(r.size, 2);
+});
+
+run('the cat looks around, chirps up close, and never touches the wheels', async (t) => {
+  const { car, world, look } = await rig(t, { settings: { cat: true } });
+  world('ahead 150'); world('left 150'); world('right 150');
+  const heads = new Set(); let chirped = false;
+  for (let i = 0; i < 80; i++) { await wait(100); const s = await look(); heads.add(s.head); chirped ||= s.tone > 1000; assert.strictEqual(Math.abs(s.wheels[0]), 0); }
+  assert.ok(heads.size >= 3); assert.ok(chirped);
+  await hold(car, 'forward', 400); assert.strictEqual((await look()).head, 90);
+});
+
+run('home Wi-Fi: joins, reports its address, forgets', async (t) => {
+  const { car } = await rig(t);
+  car.joinWifi({ ssid: 'Home', password: 'correct horse' }); await wait(300);
+  assert.deepStrictEqual(car.state.wifi, { status: 'ok', ip: '192.168.1.57' });
+  car.forgetWifi(); await wait(200); assert.strictEqual(car.state.wifi.status, 'none');
+  car.joinWifi({ ssid: 'x'.repeat(33), password: '' }); assert.strictEqual(car.state.problem.code, 'wifi-bad');
+});
+
+run('junk on the wire does no harm', async (t) => {
+  const { look, port } = await rig(t, { connect: false });
+  const s = net.connect(port, '127.0.0.1'); t.after(() => s.destroy());
+  for (let i = 0; i < 200; i++) s.write(Buffer.from(Array.from({ length: 200 }, () => Math.random() < .15 ? 0xff : Math.random() < .15 ? 0x55 : Math.random() * 256)));
+  s.write(Buffer.alloc(130)); s.write(frame(3)); await wait(1200); s.write(packet(1, 0x0d, 255));
+  s.write(packet(1, 0x0c, 1)); await wait(150); assert.deepStrictEqual(signs((await look()).wheels), [1, 1, 1, 1]);
+});

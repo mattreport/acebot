@@ -1,0 +1,513 @@
+// acebot car program for the ACEBOTT ESP32 smart car with the V2.0 shield.
+//
+// Two jobs run side by side so a stalled radio link can never freeze the motors:
+//   netTask   (core 0) talks Wi-Fi, turns bytes into commands
+//   loop()    (core 1) sensors, motors, lights, sound and every safety stop
+#include <Arduino.h>
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include "frame.h"
+#include "motion.h"
+#include "sounds.h"
+
+const char *VERSION = "2.0";
+const char *AP_NAME = "ESP32-CAR", *AP_PASS = "12345678";   // same as stock
+
+// ---- Pins, ACEBOTT-ESP32-Car-Shield-V2.0
+constexpr int PIN_TRIG = 13, PIN_ECHO = 14, PIN_HEAD = 25, PIN_BUZZER = 33, PIN_SHOOT = 32;
+constexpr int PIN_LED_L = 12, PIN_LED_R = 2, PIN_MOTOR_RX = 16, PIN_MOTOR_TX = 17;
+constexpr int PIN_LINE[3] = {35, 36, 39};   // left, middle, right
+constexpr int CH_HEAD = 0, CH_BUZZER = 2, CH_LED_L = 4, CH_LED_R = 5;   // separate PWM timers
+
+// ---- Tuning
+constexpr uint32_t APP_SILENCE_MS = 1500, STOCK_SILENCE_MS = 3000;
+constexpr uint32_t FRONT_FRESH_MS = 400;
+constexpr int SLOW_ZONE_MM = 350, STOCK_BLACK = 2000;
+
+struct Out { char s[64]; };
+QueueHandle_t cmdQ, outQ;
+Preferences prefs;
+
+template <typename... A> void say(const char *fmt, A... a) {
+  Out o; snprintf(o.s, sizeof o.s, fmt, a...);  // callers pass fixed formats only
+  xQueueSend(outQ, &o, 0);   // drop it rather than wait
+}
+
+// ================================================================ Network
+WiFiServer server(100);
+volatile bool linkUp = false, helloed = false, armed = false;
+volatile uint32_t lastRx = 0;
+
+enum Join { JOIN_NONE, JOIN_TRYING, JOIN_OK, JOIN_FAILED };
+volatile Join join = JOIN_NONE;
+uint32_t joinAt = 0;
+
+bool linkSilent(uint32_t now) {
+  const uint32_t quiet = now - lastRx;
+  if ((int32_t)quiet < 0) return false;   // the other core stamped lastRx just after we read the clock
+  return helloed ? quiet > APP_SILENCE_MS : armed && quiet > STOCK_SILENCE_MS;
+}
+
+void sayWifi() {
+  if (join == JOIN_OK) say("W,ok,%s\n", WiFi.localIP().toString().c_str());
+  else say("W,%s\n", join == JOIN_TRYING ? "joining" : join == JOIN_FAILED ? "failed" : "none");
+}
+
+void joinHome() {
+  const String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
+  if (!ssid.length()) { join = JOIN_NONE; return; }
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+  join = JOIN_TRYING; joinAt = millis();
+}
+
+void wifiTick() {
+  const bool on = WiFi.status() == WL_CONNECTED;
+  if (join == JOIN_TRYING && on) { join = JOIN_OK; MDNS.begin("acebot"); sayWifi(); }
+  else if (join == JOIN_OK && !on) { join = JOIN_TRYING; joinAt = millis(); }
+  else if (join == JOIN_TRYING && millis() - joinAt > 20000) {
+    // Endless searching would disturb the car's own network, so give up until restart.
+    WiFi.disconnect(); WiFi.mode(WIFI_AP); join = JOIN_FAILED; sayWifi();
+  }
+}
+
+void post(const Cmd &c) { xQueueSend(cmdQ, &c, portMAX_DELAY); }
+void postEvent(uint8_t up) { Cmd c; c.n = 0; c.b[0] = up; post(c); }
+void postStandby() { Cmd c; c.n = 1; c.b[0] = ACT_STANDBY; post(c); }
+
+// ACT_WIFI data: name length, name, password
+void saveHome(const Cmd &c) {
+  const uint8_t len = c.at(1);
+  if (!len || len > 32 || c.n < 2 + len || c.n - 2 - len > 63) { say("E,wifi-bad\n"); return; }
+  char ssid[33] = {0}, pass[64] = {0};
+  memcpy(ssid, c.b + 2, len);
+  memcpy(pass, c.b + 2 + len, c.n - 2 - len);
+  prefs.putString("ssid", ssid); prefs.putString("pass", pass);
+  WiFi.disconnect();
+  joinHome(); sayWifi();
+}
+
+void netTask(void *) {
+  WiFiClient client;
+  FrameParser parser;
+  Cmd cmd;
+  for (;;) {
+    wifiTick();
+    if (!client || !client.connected() || linkSilent(millis())) {
+      if (linkUp) { client.stop(); helloed = false; linkUp = false; postEvent(0); }
+      client = server.accept();
+      if (!client) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
+      client.setNoDelay(true);
+      parser.reset(); xQueueReset(outQ);
+      helloed = false; armed = false; lastRx = millis();
+      postEvent(1);
+      linkUp = true;
+    }
+    uint8_t buf[64];
+    int n = client.available();
+    if (n > 0) n = client.read(buf, n > (int)sizeof buf ? sizeof buf : n);
+    for (int i = 0; i < n; i++) {
+      lastRx = millis();
+      armed = buf[i] == KEEPALIVE;
+      if (!parser.feed(buf[i], cmd)) continue;
+      switch (cmd.at(0)) {
+        case ACT_HELLO: helloed = true; say("H,%s\n", VERSION); sayWifi(); post(cmd); break;
+        case ACT_WIFI: postStandby(); saveHome(cmd); break;
+        case ACT_WIFI_FORGET:
+          prefs.remove("ssid"); prefs.remove("pass");
+          WiFi.disconnect(); WiFi.mode(WIFI_AP); join = JOIN_NONE; sayWifi(); break;
+        default: post(cmd);
+      }
+    }
+    Out o;
+    while (helloed && xQueueReceive(outQ, &o, 0) == pdTRUE) client.write((const uint8_t *)o.s, strlen(o.s));
+    vTaskDelay(pdMS_TO_TICKS(n > 0 ? 1 : 5));
+  }
+}
+
+// ================================================================ Settings
+bool brakeOn = false, edgeOn = false, radarOn = false, catOn = false, autoSignal = false, swapLights = false;
+int brakeMm = 250;
+
+// ================================================================ Sound
+const Note *song = nullptr;
+uint32_t noteEnd = 0;
+void play(const Note *s) { song = s; noteEnd = 0; }
+void quiet() { song = nullptr; ledcWriteTone(PIN_BUZZER, 0); }
+void soundTick(uint32_t now) {
+  if (!song || (noteEnd && (int32_t)(now - noteEnd) < 0)) return;
+  if (!song->ms) { quiet(); return; }
+  ledcWriteTone(PIN_BUZZER, song->hz);
+  noteEnd = (now + song->ms) | 1;
+  song++;
+}
+
+// ================================================================ Head and distance
+int head = 90, headHold = 90;          // 90 ahead, over 90 looks left
+uint32_t headReady = 0;
+void headTo(int deg) {
+  deg = constrain(deg, 10, 170);
+  if (deg == head) return;
+  headReady = millis() + 30 + abs(deg - head) * 3;
+  head = deg;
+  ledcWrite(PIN_HEAD, (uint32_t)(544 + deg * 1856L / 180) * 65536 / 20000);
+}
+
+volatile uint32_t echoStart = 0, echoUs = 0;
+volatile bool echoDone = false;
+void IRAM_ATTR onEcho() {
+  const uint32_t t = micros();
+  if (digitalRead(PIN_ECHO)) echoStart = t;
+  else if (echoStart) { echoUs = t - echoStart; echoStart = 0; echoDone = true; }
+}
+
+bool pinging = false, freshPing = false;
+uint32_t pingAt = 0, frontAt = 0;
+int pingDeg = 90, pingMm = 0;          // 0 means no echo
+int frontMm = 0, frontClears = 0;
+bool frontKnown = false;
+
+void pingTick(uint32_t now) {
+  freshPing = false;
+  if (pinging) {
+    if (!echoDone && now - pingAt < 30) return;
+    pinging = false;
+    int mm = echoDone ? echoUs * 1715 / 10000 : 0;
+    if (mm < 20 || mm > 4000) mm = 0;
+    pingMm = mm; freshPing = true;
+    say("P,%d,%d\n", pingDeg, mm);
+    if (abs(pingDeg - 90) <= 5) {
+      frontAt = now; frontKnown = true;
+      // One missed echo right in front of something isn't proof the way is clear.
+      if (mm) { frontMm = mm; frontClears = 0; }
+      else if (!frontMm || frontMm > brakeMm + 100 || ++frontClears >= 3) frontMm = 0;
+    }
+    return;
+  }
+  if (now - pingAt < 50 || (int32_t)(now - headReady) < 0 || digitalRead(PIN_ECHO)) return;
+  echoDone = false; echoStart = 0;
+  pingDeg = head; pingAt = now; pinging = true;
+  digitalWrite(PIN_TRIG, HIGH); delayMicroseconds(10); digitalWrite(PIN_TRIG, LOW);
+}
+bool frontFresh(uint32_t now) { return frontKnown && head == 90 && now - frontAt < FRONT_FRESH_MS; }
+
+// ================================================================ Line sensor
+enum { FLOOR, TAPE, AIR };
+uint16_t cal[3][3];                    // [surface][sensor]
+bool calSet[3] = {false, false, false};
+int line[3] = {0, 0, 0};
+uint8_t onTape = 0;                    // bit 0 left, 1 middle, 2 right
+int airCount = 0;
+bool overEdge = false;
+
+bool differs(int a, int b, int by, int need) {
+  int n = 0;
+  for (int i = 0; i < 3; i++) if (abs(cal[a][i] - cal[b][i]) >= by) n++;
+  return n >= need;
+}
+bool tapeReady() { return calSet[FLOOR] && calSet[TAPE] && differs(FLOOR, TAPE, 200, 3); }
+bool edgeReady() { return calSet[FLOOR] && calSet[AIR] && differs(FLOOR, AIR, 300, 2); }
+
+void lineTick() {
+  const bool tape = tapeReady(), edge = edgeReady();
+  int inAir = 0;
+  onTape = 0;
+  for (int i = 0; i < 3; i++) {
+    const int v = line[i] = analogRead(PIN_LINE[i]);
+    const int dFloor = abs(v - cal[FLOOR][i]), dTape = abs(v - cal[TAPE][i]), dAir = abs(v - cal[AIR][i]);
+    if (tape ? dTape < dFloor : v >= STOCK_BLACK) onTape |= 1 << i;
+    if (edge && abs(cal[AIR][i] - cal[FLOOR][i]) >= 300 && dAir < dFloor && (!tape || dAir <= dTape)) inAir++;
+  }
+  airCount = inAir >= 2 ? min(airCount + 1, 3) : 0;
+  overEdge = airCount >= 3;
+}
+
+void calibrate(uint8_t what) {
+  if (what == 3) {
+    for (int s = 0; s < 3; s++) calSet[s] = false;
+    prefs.remove("cal"); prefs.remove("calset"); edgeOn = false;
+    return;
+  }
+  if (what > AIR) return;
+  for (int i = 0; i < 3; i++) {
+    uint32_t sum = 0;
+    for (int k = 0; k < 32; k++) { sum += analogRead(PIN_LINE[i]); delayMicroseconds(200); }
+    cal[what][i] = sum / 32;
+  }
+  calSet[what] = true;
+  prefs.putBytes("cal", cal, sizeof cal);
+  prefs.putBytes("calset", calSet, sizeof calSet);
+  if (calSet[FLOOR] && calSet[TAPE] && !tapeReady()) say("E,tape-same\n");
+  else if (calSet[FLOOR] && calSet[AIR] && !edgeReady()) say("E,air-same\n");
+  else play(OKAY);
+}
+
+// ================================================================ Lights
+bool lightsOn = false;
+uint8_t signalMode = 0;                // 0 off, 1 left, 2 right, 3 both
+uint32_t winkUntil = 0;
+void lightsTick(uint32_t now, const Vec &going) {
+  uint8_t sig = signalMode;
+  if (!sig && autoSignal) {
+    const int side = going.r ? going.r : going.x;
+    if (abs(side) > 40) sig = side < 0 ? 1 : 2;
+  }
+  const bool phase = now / 350 % 2;
+  bool l = sig & 1 ? phase : lightsOn, r = sig & 2 ? phase : lightsOn;
+  if ((int32_t)(winkUntil - now) > 0) l = r = now / 90 % 2;
+  if (swapLights) { const bool t = l; l = r; r = t; }
+  static int shown = -1;
+  const int want = l | r << 1;
+  if (want == shown) return;
+  shown = want;
+  ledcWrite(PIN_LED_L, l ? 255 : 0); ledcWrite(PIN_LED_R, r ? 255 : 0);
+}
+
+// ================================================================ Motors
+void motorsTick(uint32_t now, const Vec &v) {
+  static uint32_t at = 0, fullAt = 0;
+  static uint8_t sentDir[4], sentPow[4] = {255, 255, 255, 255};
+  int w[4]; mixWheels(v, w);
+  const bool stopping = !v.y && !v.x && !v.r;
+  if (now - at < 40 && !(stopping && (sentPow[0] | sentPow[1] | sentPow[2] | sentPow[3]))) return;
+  at = now;
+  const bool all = now - fullAt >= 500;   // repeat, in case the shield missed a byte
+  if (all) fullAt = now;
+  for (int i = 0; i < 4; i++) {
+    const uint8_t p = wheelPower(w[i]), d = wheelDir(i, w[i]);
+    if (!all && p == sentPow[i] && (d == sentDir[i] || !p)) continue;
+    sentPow[i] = p; sentDir[i] = d;
+    const uint8_t pkt[5] = {(uint8_t)(i + 1), d, p, '\r', '\n'};
+    Serial2.write(pkt, 5);
+  }
+}
+
+// ================================================================ Behaviour
+uint8_t mode = 0;                      // 0 manual, or ACT_LINE2..ACT_FOLLOW
+Vec want = {0, 0, 0};
+int speedNow = 250;
+bool braking = false;
+uint32_t lastBusy = 0, shootUntil = 0;
+int step = 0; uint32_t stepAt = 0; int seenRight = 0;   // obstacle avoidance
+int lineTurn = 0; uint32_t lineSeen = 0;
+
+void halt() { mode = 0; want = {0, 0, 0}; braking = false; step = 0; }
+void setMode(uint8_t m) { halt(); mode = m; step = 0; stepAt = millis(); lineSeen = 0; lineTurn = 0; }
+
+Vec lineVec(uint32_t now) {
+  if (overEdge) return {0, 0, 0};
+  const bool l = onTape & 1, m = onTape & 2, r = onTape & 4;
+  if (mode == ACT_LINE2) {
+    if (l && r) return {0, 0, 0};
+    if (l || r) return {0, 0, l ? -150 : 150};
+    return {180, 0, 0};
+  }
+  if (l && m && r) return {0, 0, 0};
+  if (m) { lineSeen = now | 1; lineTurn = 0; return {180, 0, 0}; }
+  if (l != r) { lineSeen = now | 1; lineTurn = l ? -1 : 1; return {0, 0, lineTurn * 200}; }
+  // Lost it: keep turning the way it went for a moment, then give up.
+  if (lineSeen && lineTurn && now - lineSeen < 1200) return {0, 0, lineTurn * 200};
+  return {0, 0, 0};
+}
+
+Vec followVec(uint32_t now) {
+  if (!frontFresh(now) || !frontMm) return {0, 0, 0};
+  if (frontMm < 150) return {-180, 0, 0};
+  if (frontMm <= 200) return {0, 0, 0};
+  if (frontMm <= 500) return {frontMm <= 250 ? 160 : 210, 0, 0};
+  return {0, 0, 0};
+}
+
+Vec avoidVec(uint32_t now) {
+  const auto next = [&](int s) { step = s; stepAt = now; };
+  const auto clear = [](int mm) { return mm ? mm : 4000; };
+  switch (step) {
+    case 0:
+      headTo(90);
+      if (!frontFresh(now)) return {0, 0, 0};
+      if (frontMm && frontMm <= 250) { next(1); headTo(45); return {0, 0, 0}; }
+      return {150, 0, 0};
+    case 1:
+      if (freshPing && pingDeg == 45) { seenRight = clear(pingMm); headTo(135); next(2); }
+      return {0, 0, 0};
+    case 2:
+      if (freshPing && pingDeg == 135) { next(clear(pingMm) > seenRight ? 3 : 4); headTo(90); }
+      return {0, 0, 0};
+    case 3: case 4:
+      if (now - stepAt < 500) return {-180, 0, 0};
+      if (now - stepAt < 1000) return {0, 0, step == 3 ? -180 : 180};
+      next(0);
+  }
+  return {0, 0, 0};
+}
+
+// The cat only moves its head, never the wheels.
+void catTick(uint32_t now) {
+  static uint32_t nextLook = 0, startleOk = 0;
+  static int nearDeg = 90, nearMm = 0, looks = 0;
+  if (freshPing && pingMm && (!nearMm || pingMm < nearMm)) { nearMm = pingMm; nearDeg = pingDeg; }
+  if (freshPing && pingMm && pingMm < 250 && (int32_t)(now - startleOk) > 0) {
+    play(CHIRP); winkUntil = now + 700; startleOk = now + 4000; nextLook = now + 2500;
+    return;
+  }
+  if ((int32_t)(now - nextLook) < 0) return;
+  if (++looks >= 4) {                  // after a look around, stare at the nearest thing
+    headTo(nearMm && nearMm < 1200 ? nearDeg : 90);
+    looks = 0; nearMm = 0; nextLook = now + 3000;
+  } else {
+    headTo(random(30, 151)); nextLook = now + random(500, 1600);
+  }
+}
+
+void aimHead(uint32_t now, bool forward) {
+  static int sweep = 10;
+  if (mode == ACT_AVOID) return;       // looks around for itself
+  if (mode || (forward && brakeOn)) { headTo(90); return; }
+  if (radarOn) {
+    if (freshPing && pingDeg == head) {
+      if (head + sweep > 160 || head + sweep < 20) sweep = -sweep;
+      headTo(head + sweep);
+    }
+    return;
+  }
+  if (catOn && now - lastBusy > 5000) { catTick(now); return; }
+  headTo(headHold);
+}
+
+int brakeForward(uint32_t now, int y) {
+  if (!brakeOn || y <= 0) { braking = false; return y; }
+  if (!frontFresh(now)) return 0;      // look before moving
+  if (!frontMm) { braking = false; return y; }
+  if (frontMm <= brakeMm || (braking && frontMm < brakeMm + 50)) {
+    if (!braking) { braking = true; play(UHOH); }
+    return 0;
+  }
+  braking = false;
+  const int room = frontMm - brakeMm;
+  return room < SLOW_ZONE_MM ? min(y, max(50, y * room / SLOW_ZONE_MM)) : y;
+}
+
+Vec decide(uint32_t now) {
+  Vec v = want;
+  if (mode == ACT_LINE2 || mode == ACT_LINE3) v = lineVec(now);
+  else if (mode == ACT_FOLLOW) v = followVec(now);
+  else if (mode == ACT_AVOID) v = avoidVec(now);
+  if (v.y || v.x || v.r || mode) lastBusy = now;
+  aimHead(now, v.y > 0);
+  if (mode != ACT_AVOID && mode != ACT_FOLLOW) v.y = brakeForward(now, v.y);
+  if (edgeOn && overEdge) { if (v.y > 0) v.y = 0; v.x = v.r = 0; }   // only reverse is allowed
+  return v;
+}
+
+void onRun(uint8_t dev, uint8_t val) {
+  switch (dev) {
+    case DEV_MOTOR: mode = 0; want = vecFromCode(val, speedNow); break;
+    case DEV_SPEED: speedNow = val; break;
+    case DEV_LIGHTS: lightsOn = val; break;
+    case DEV_SERVO: headHold = constrain(val, 10, 170); break;
+    case DEV_SHOOT: digitalWrite(PIN_SHOOT, HIGH); shootUntil = millis() + 150; break;
+    case DEV_TUNE: {
+      const Note *t[] = {STAR, BELLS, NEWYEAR, FARM};
+      if (val >= 1 && val <= 4) play(t[val - 1]);
+    }
+  }
+}
+
+void onSet(uint8_t id, uint8_t v) {
+  switch (id) {
+    case SET_BRAKE: brakeOn = v; break;
+    case SET_BRAKE_CM: brakeMm = constrain(v, 10, 80) * 10; break;
+    case SET_EDGE:
+      edgeOn = v && edgeReady();
+      if (v && !edgeOn) say("E,edge-uncalibrated\n");
+      break;
+    case SET_RADAR: radarOn = v; break;
+    case SET_CAT: catOn = v; lastBusy = millis() - 4000; break;
+    case SET_AUTO_SIGNAL: autoSignal = v; break;
+    case SET_SWAP_LIGHTS: swapLights = v; break;
+  }
+}
+
+void handle(const Cmd &c) {
+  if (!c.n) {   // link came up or went away: back to stock behaviour, standing still
+    halt(); quiet();
+    brakeOn = edgeOn = radarOn = autoSignal = false; signalMode = 0; headHold = 90;
+    if (c.b[0]) catOn = false;
+    return;
+  }
+  lastBusy = millis();
+  switch (c.at(0)) {
+    case ACT_RUN: onRun(c.at(1), c.at(3)); break;
+    case ACT_STANDBY: halt(); headHold = 90; break;
+    case ACT_LINE2: case ACT_LINE3: case ACT_AVOID: case ACT_FOLLOW: setMode(c.at(0)); break;
+    case ACT_DRIVE:
+      mode = 0;
+      want = {constrain((int8_t)c.at(1), -100, 100) * 255 / 100, constrain((int8_t)c.at(2), -100, 100) * 255 / 100,
+              constrain((int8_t)c.at(3), -100, 100) * 255 / 100};
+      break;
+    case ACT_SET: onSet(c.at(1), c.at(2)); break;
+    case ACT_CAL: halt(); motorsTick(millis(), want); calibrate(c.at(1)); break;
+    case ACT_SOUND: play(c.at(1) == 2 ? CHIRP : HORN); break;
+    case ACT_HEAD: headHold = constrain(c.at(1), 10, 170); break;
+    case ACT_SIGNAL: signalMode = c.at(1) & 3; break;
+  }
+}
+
+void report(uint32_t now) {
+  static uint32_t at = 0;
+  if (!helloed || now - at < 150) return;
+  at = now;
+  const int flags = braking | (edgeOn && overEdge) << 1 | tapeReady() << 2 | edgeReady() << 3 | edgeOn << 4;
+  say("T,%d,%d,%d,%d,%d,%d,%d\n", frontFresh(now) ? frontMm : -1, line[0], line[1], line[2], (int)onTape, flags, (int)mode);
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial2.begin(9600, SERIAL_8N1, PIN_MOTOR_RX, PIN_MOTOR_TX);
+  pinMode(PIN_SHOOT, OUTPUT); digitalWrite(PIN_SHOOT, LOW);
+  pinMode(PIN_TRIG, OUTPUT); digitalWrite(PIN_TRIG, LOW);
+  pinMode(PIN_ECHO, INPUT);
+  attachInterrupt(digitalPinToInterrupt(PIN_ECHO), onEcho, CHANGE);
+  ledcAttachChannel(PIN_HEAD, 50, 16, CH_HEAD);
+  ledcAttachChannel(PIN_BUZZER, 1000, 10, CH_BUZZER);
+  ledcAttachChannel(PIN_LED_L, 5000, 8, CH_LED_L);
+  ledcAttachChannel(PIN_LED_R, 5000, 8, CH_LED_R);
+  ledcWriteTone(PIN_BUZZER, 0);
+  head = 91; headTo(90);
+
+  prefs.begin("acebot");
+  if (prefs.getBytesLength("cal") == sizeof cal && prefs.getBytesLength("calset") == sizeof calSet) {
+    prefs.getBytes("cal", cal, sizeof cal); prefs.getBytes("calset", calSet, sizeof calSet);
+  }
+  cmdQ = xQueueCreate(16, sizeof(Cmd));
+  outQ = xQueueCreate(32, sizeof(Out));
+
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_AP);
+  WiFi.setSleep(false);
+  WiFi.softAP(AP_NAME, AP_PASS, 5);
+  joinHome();
+  server.begin(); server.setNoDelay(true);
+  xTaskCreatePinnedToCore(netTask, "net", 8192, nullptr, 2, nullptr, 0);
+  play(OKAY);
+  Serial.printf("acebot %s ready at %s port 100\n", VERSION, WiFi.softAPIP().toString().c_str());
+}
+
+void loop() {
+  static uint32_t lineAt = 0;
+  Cmd c;
+  while (xQueueReceive(cmdQ, &c, 0) == pdTRUE) handle(c);
+  const uint32_t now = millis();
+  // Checked here as well as in netTask, which could be stuck sending.
+  if (linkUp ? linkSilent(now) : (mode || want.y || want.x || want.r)) halt();
+  pingTick(now);
+  if (now - lineAt >= 5) { lineAt = now; lineTick(); }
+  const Vec v = decide(now);
+  motorsTick(now, v);
+  lightsTick(now, v);
+  soundTick(now);
+  if (shootUntil && (int32_t)(now - shootUntil) >= 0) { digitalWrite(PIN_SHOOT, LOW); shootUntil = 0; }
+  report(now);
+  delay(1);
+}

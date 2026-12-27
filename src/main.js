@@ -13,11 +13,13 @@ car.on('state', (s) => {
   if (win && !win.isDestroyed()) win.webContents.send('state', { ...s, practice: !!practice });
 });
 
+for (const name of ['ping', 'sensors']) car.on(name, (v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); });
+
 const commands = {
   connect: ({ host, port, speed }) => { car.disconnect(); endPractice(); car.connect(host, port, speed); },
-  practice: async ({ speed }) => {
+  practice: async ({ speed, stock }) => {
     car.disconnect(); endPractice();
-    practice = new PracticeCar();
+    practice = new PracticeCar({ stock });
     car.connect('127.0.0.1', await practice.listen(), speed);
   },
   disconnect: () => { car.disconnect(); endPractice(); },
@@ -29,6 +31,13 @@ const commands = {
   tune: (n) => car.playTune(n),
   servo: (v) => car.setServo(v),
   shoot: () => car.shoot(),
+  horn: () => car.horn(),
+  look: (v) => car.look(v),
+  signal: (v) => car.signal(v),
+  set: (patch) => car.set(patch),
+  calibrate: (what) => car.calibrate(what),
+  joinWifi: (v) => car.joinWifi(v),
+  forgetWifi: () => car.forgetWifi(),
   nudge: (v) => { car.nudge = !!v; },
 };
 ipcMain.on('command', (event, name, arg) => {
@@ -37,7 +46,7 @@ ipcMain.on('command', (event, name, arg) => {
 
 function open() {
   win = new BrowserWindow({
-    width: 1120, height: 760, minWidth: 860, minHeight: 620,
+    width: 1160, height: 820, minWidth: 880, minHeight: 640,
     backgroundColor: '#1d5a55', autoHideMenuBar: true, title: 'ACEBOTT Driver',
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });

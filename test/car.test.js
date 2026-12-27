@@ -6,7 +6,7 @@ const { PracticeCar } = require('../src/practice-car');
 const { packet, DIR, DEVICE } = require('../src/protocol');
 
 async function setup(t, opts) {
-  const sim = new PracticeCar(opts), car = new Car();
+  const sim = new PracticeCar({ stock: true, ...opts }), car = new Car();
   car.connect('127.0.0.1', await sim.listen(), 200);
   await wait(80);
   t.after(() => { car.disconnect(); sim.close(); });
