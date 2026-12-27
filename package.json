@@ -1,0 +1,16 @@
+{
+  "name": "acebott-driver",
+  "productName": "ACEBOTT Driver",
+  "version": "1.0.0",
+  "description": "Drive an ACEBOTT ESP32 smart car from your desktop",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "start": "electron .",
+    "test": "node --test",
+    "add-to-launcher": "node scripts/add-to-launcher.js"
+  },
+  "dependencies": { "@fontsource-variable/overpass": "^5.0.0" },
+  "devDependencies": { "electron": "^45.8.2" }
+}

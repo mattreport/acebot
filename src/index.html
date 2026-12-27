@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http: data:; style-src 'self' 'unsafe-inline'">
+<title>ACEBOTT Driver</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="mat">
+  <canvas id="grid" aria-hidden="true"></canvas>
+  <p id="notice" role="status"></p>
+
+  <div id="ring">
+    <button class="dir" data-dir="forwardLeft" aria-label="Forward left"><i style="--r:-45deg"></i></button>
+    <button class="dir" data-dir="forward" aria-label="Forward"><i style="--r:0deg"></i><kbd>W</kbd></button>
+    <button class="dir" data-dir="forwardRight" aria-label="Forward right"><i style="--r:45deg"></i></button>
+    <button class="dir" data-dir="left" aria-label="Slide left"><i style="--r:-90deg"></i><kbd>A</kbd></button>
+    <svg id="car" viewBox="0 0 200 240" aria-hidden="true">
+      <g id="wheels"></g>
+      <rect x="52" y="22" width="96" height="196" rx="10" fill="#17191b"/>
+      <rect x="62" y="84" width="76" height="92" rx="3" fill="#2a2e31"/>
+      <rect x="72" y="184" width="56" height="26" rx="3" fill="#0a0b0c"/>
+      <rect x="86" y="48" width="28" height="26" rx="2" fill="#2467c9"/>
+      <rect x="66" y="26" width="68" height="17" rx="3" fill="#f7f8f6"/>
+      <circle cx="84" cy="34.500" r="6.500" fill="#8f999c"/><circle cx="116" cy="34.500" r="6.500" fill="#8f999c"/>
+      <g stroke-width="3" fill="none" stroke-linecap="round">
+        <path d="M94 74 C92 84 82 88 80 98" stroke="#d8392b"/><path d="M100 74 C100 84 96 90 96 98" stroke="#17191b"/>
+        <path d="M106 74 C108 84 114 88 116 98" stroke="#2467c9"/>
+      </g>
+      <g fill="#f7f8f6"><rect x="74" y="98" width="12" height="9"/><rect x="92" y="98" width="12" height="9"/><rect x="110" y="98" width="12" height="9"/></g>
+      <rect x="82" y="120" width="36" height="42" rx="2" fill="#9aa4a7"/>
+      <g id="lamps"><circle cx="58" cy="28" r="5"/><circle cx="142" cy="28" r="5"/></g>
+    </svg>
+    <button class="dir" data-dir="right" aria-label="Slide right"><i style="--r:90deg"></i><kbd>D</kbd></button>
+    <button class="dir" data-dir="backLeft" aria-label="Back left"><i style="--r:-135deg"></i></button>
+    <button class="dir" data-dir="back" aria-label="Back"><i style="--r:180deg"></i><kbd>S</kbd></button>
+    <button class="dir" data-dir="backRight" aria-label="Back right"><i style="--r:135deg"></i></button>
+  </div>
+  <div id="under">
+    <button class="spin" data-dir="spinLeft">Spin left <kbd>Q</kbd></button>
+    <button id="stop">Stop <kbd>Space</kbd></button>
+    <button class="spin" data-dir="spinRight">Spin right <kbd>E</kbd></button>
+  </div>
+</main>
+
+<aside>
+  <figure id="camera" hidden><img id="feed" alt="Live view from the car's camera"><figcaption id="feed-note" hidden></figcaption></figure>
+  <section id="link">
+    <h1 id="status">Not connected</h1>
+    <form id="connect-form">
+      <p id="hint">Turn the car on, join its Wi-Fi network <b>ESP32-CAR</b> (password 12345678), then connect.</p>
+      <details><summary>Car address</summary>
+        <label>Address <input id="host" value="192.168.4.1" spellcheck="false"></label>
+        <label>Port <input id="port" type="number" min="1" max="65535" value="100"></label>
+      </details>
+      <button class="primary" id="connect">Connect</button>
+      <button type="button" id="practice">Practice without the car</button>
+    </form>
+    <button id="disconnect" hidden>Disconnect</button>
+  </section>
+
+  <section>
+    <label class="row" for="speed"><span>Speed <kbd>- and =</kbd></span><output id="speed-out">200</output></label>
+    <input id="speed" type="range" min="100" max="255" value="200">
+  </section>
+
+  <fieldset id="controls" disabled>
+    <section>
+      <h2>Drive itself</h2>
+      <div class="grid2" id="modes">
+        <button data-mode="avoid" aria-pressed="false">Avoid obstacles</button>
+        <button data-mode="follow" aria-pressed="false">Follow me</button>
+        <button data-mode="line2" aria-pressed="false" title="Uses the left and right line sensors">Follow line, 2 sensors</button>
+        <button data-mode="line3" aria-pressed="false" title="Uses all three line sensors">Follow line, 3 sensors</button>
+      </div>
+    </section>
+    <section>
+      <h2>Lights and tunes</h2>
+      <button id="lights" aria-pressed="false">Lights <kbd>L</kbd></button>
+      <div class="grid2" id="tunes">
+        <button data-tune="1">Little Star</button><button data-tune="2">Jingle Bells</button>
+        <button data-tune="3">Happy New Year</button><button data-tune="4">Old MacDonald</button>
+      </div>
+    </section>
+    <details id="addons"><summary>Add-on parts</summary>
+      <label class="row" for="servo"><span>Tilt servo</span><output id="servo-out">90°</output></label>
+      <input id="servo" type="range" min="0" max="180" value="90">
+      <button id="shoot">Shoot <kbd>F</kbd></button>
+      <label>Camera address <input id="cam-url" value="http://192.168.4.1/Stream" spellcheck="false"></label>
+      <button id="cam" aria-pressed="false">Show camera</button>
+      <label class="check"><input type="checkbox" id="nudge"> Nudge back before spinning, if spins won't start</label>
+    </details>
+  </fieldset>
+  <p id="pad">Plug in a gamepad to drive with its sticks.</p>
+</aside>
+<script src="ui.js"></script>
+</body>
+</html>

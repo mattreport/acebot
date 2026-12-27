@@ -1,0 +1,49 @@
+@font-face { font-family: Overpass; font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2") format("woff2"); }
+:root { --mat:#1d5a55; --mat-line:#3b7d76; --motor:#f6c414; --chassis:#17191b; --board:#eef1f0; --edge:#c3cccb; --servo:#2467c9; --alert:#d8392b; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin:0; height:100vh; display:grid; grid-template-columns:1fr 320px; font:500 15px/1.4 Overpass, sans-serif; color:var(--chassis); background:var(--mat); user-select:none; overflow:hidden; }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; border:1px solid var(--edge); background:#fff; border-radius:4px; padding:9px 10px 7px; }
+button:active { background:#dfe5e4; }
+button:disabled { cursor:default; opacity:.45; }
+:focus-visible { outline:3px solid var(--servo); outline-offset:2px; }
+kbd { font:inherit; font-size:13px; opacity:.65; margin-left:4px; }
+
+#mat { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; min-width:0; overflow:hidden; }
+#grid { position:absolute; inset:0; width:100%; height:100%; }
+#ring { position:relative; display:grid; grid-template-columns:104px 200px 104px; grid-template-rows:84px 240px 84px; gap:10px; }
+#ring > * { place-self:stretch; }
+.dir { border:0; border-radius:10px; background:#143f3bd9; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:0; }
+.dir i { width:26px; height:24px; background:currentColor; clip-path:polygon(50% 0,100% 58%,68% 58%,68% 100%,32% 100%,32% 58%,0 58%); transform:rotate(var(--r)); }
+.dir kbd { margin:0; opacity:.8; line-height:1; }
+#mat button:focus-visible { outline-color:#fff; }
+#mat .dir.on, #mat .spin.on { background:var(--motor); color:var(--chassis); }
+#car { width:200px; height:240px; }
+.hub { fill:var(--motor); } .tyre { fill:#050606; stroke:#4a5154; stroke-width:1; }
+.roller { stroke:#727b7e; stroke-width:4; }
+.push { fill:var(--motor); opacity:0; } .wheel.live .push { opacity:1; }
+#lamps { fill:#5a6366; } .lit #lamps { fill:#fff; stroke:#bfe0ff; stroke-width:5; }
+#under { position:relative; display:grid; grid-template-columns:134px 140px 134px; gap:10px; }
+.spin { border:0; border-radius:10px; background:#143f3bd9; color:#fff; }
+#stop { border:0; border-radius:10px; background:var(--alert); color:#fff; font-size:20px; font-weight:800; padding:15px 0 11px; }
+#stop kbd { opacity:.9; font-weight:500; }
+#notice { position:absolute; bottom:12px; left:20px; right:20px; margin:0; text-align:center; color:#fff; font-size:17px; }
+#camera { margin:0; flex:none; width:100%; aspect-ratio:4/3; background:#000; color:#fff; display:grid; place-items:center; border-radius:4px; overflow:hidden; }
+#camera img { width:100%; height:100%; object-fit:contain; grid-area:1/1; } #camera figcaption { grid-area:1/1; padding:16px; text-align:center; }
+
+aside { background:var(--board); padding:22px 20px; overflow-y:auto; display:flex; flex-direction:column; gap:20px; }
+h1 { font-size:25px; font-weight:800; line-height:1.1; margin:0 0 8px; } h2 { font-size:15px; font-weight:750; margin:0 0 8px; }
+aside p { margin:0 0 12px; } .row kbd { font-weight:500; } aside section > button, aside details > button, form > button { width:100%; margin-top:8px; }
+.primary { background:var(--chassis); color:#fff; border-color:var(--chassis); font-weight:700; } .primary:active { background:#33383b; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .grid2 button { line-height:1.2; padding-inline:6px; } #tunes { margin-top:8px; }
+[aria-pressed=true] { background:var(--motor); border-color:#b98f00; font-weight:700; }
+.row { display:flex; justify-content:space-between; font-weight:750; } output { font-variant-numeric:tabular-nums; }
+input[type=range] { width:100%; accent-color:var(--servo); margin:6px 0 0; }
+input:not([type]), input[type=number] { width:100%; border:1px solid #8d9897; background:#fff; border-radius:4px; padding:7px 8px 5px; }
+details label { display:block; margin-top:10px; } details .row { display:flex; } summary { cursor:pointer; font-weight:750; }
+#link summary { font-weight:500; }
+.check { font-size:14px; } fieldset { border:0; padding:0; margin:0; min-width:0; display:flex; flex-direction:column; gap:20px; }
+#pad { margin:auto 0 0; font-size:14px; color:#4b5654; }
+@media (max-height:680px) { #ring { grid-template-rows:64px 230px 64px; } }
