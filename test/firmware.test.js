@@ -177,6 +177,33 @@ run('tunes no longer block driving, and Stop works during one', async (t) => {
   car.halt(); await wait(80); assert.strictEqual(Math.abs((await look()).wheels[0]), 0);
 });
 
+run('your loop plays in order, repeats, keeps going while driving, and stops', async (t) => {
+  const { car, look } = await rig(t, { settings: { brake: false } });
+  await wait(300); const steps = []; car.on('step', (i) => steps.push(i));
+  car.loop({ notes: [69, 0, 81, 60], ms: 200, join: false });
+  const heard = []; const end = Date.now() + 1700;
+  while (Date.now() < end) { car.drive('forward'); const { tone, wheels } = await look(); if (heard.at(-1) !== tone) heard.push(tone); if (heard.length > 4) assert.ok(wheels[0] > 0); await wait(8); }
+  const notes = heard.filter(Boolean); assert.deepStrictEqual(notes.slice(0, 6), [440, 880, 262, 440, 880, 262]);
+  assert.deepStrictEqual(steps.slice(0, 6), [0, 1, 2, 3, 0, 1]);
+  car.halt(); await wait(250); car.loop(null); await wait(60); assert.strictEqual((await look()).tone, 0);
+});
+
+run('joined repeats hold, effects and live notes cut in, then the loop resumes', async (t) => {
+  const { car, look } = await rig(t);
+  await wait(300); car.loop({ notes: [69, 69], ms: 150, join: true });
+  for (let i = 0; i < 40; i++) { await wait(12); assert.strictEqual((await look()).tone, 440); }
+  car.note(81); await wait(60); assert.strictEqual((await look()).tone, 880); car.note(0); await wait(60); assert.strictEqual((await look()).tone, 440);
+  car.horn(); await wait(60); assert.strictEqual((await look()).tone, 392); await wait(700); assert.strictEqual((await look()).tone, 440);
+  car.loop({ notes: [60], ms: 9999, join: true }); await wait(60); assert.strictEqual((await look()).tone, 262);
+});
+
+run('music stops when the computer goes away, and a held note cannot stick', async (t) => {
+  const { car, look } = await rig(t);
+  await wait(300); car.note(69); await wait(3200); assert.strictEqual((await look()).tone, 0);
+  car.loop({ notes: [69, 69], ms: 200, join: true }); await wait(80); assert.strictEqual((await look()).tone, 440);
+  clearInterval(car.keepalive); await wait(1900); assert.strictEqual((await look()).tone, 0);
+});
+
 run('lights, turn signals and swapped sides', async (t) => {
   const { car, look } = await rig(t);
   car.setLights(true); await wait(80); let s = await look(); assert.ok(s.ledL && s.ledR);

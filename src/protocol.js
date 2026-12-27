@@ -5,6 +5,7 @@ const ACTION = {
   RUN: 1, STANDBY: 3, LINE_2: 4, LINE_3: 5, AVOID: 6, FOLLOW: 7,
   // Only the acebot car program knows these. The stock program ignores them.
   HELLO: 0x20, DRIVE: 0x21, SET: 0x22, CALIBRATE: 0x23, SOUND: 0x24, HEAD: 0x25, SIGNAL: 0x26, WIFI: 0x27, WIFI_FORGET: 0x28,
+  LOOP: 0x29, NOTE: 0x2a,
 };
 const DEVICE = { SERVO: 0x02, TUNE: 0x03, LIGHTS: 0x05, SHOOT: 0x08, MOTOR: 0x0c, SPEED: 0x0d };
 const SETTING = { brake: 1, brakeCm: 2, edge: 3, radar: 4, cat: 5, autoSignal: 6, swapLights: 7 };

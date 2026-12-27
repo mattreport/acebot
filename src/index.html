@@ -66,6 +66,7 @@
     <button role="tab" data-tab="drive" aria-selected="true" aria-controls="tab-drive">Drive</button>
     <button role="tab" data-tab="sense" aria-selected="false" aria-controls="tab-sense">Sensors</button>
     <button role="tab" data-tab="routine" aria-selected="false" aria-controls="tab-routine">Routines</button>
+    <button role="tab" data-tab="music" aria-selected="false" aria-controls="tab-music">Music</button>
     <button role="tab" data-tab="setup" aria-selected="false" aria-controls="tab-setup">Setup</button>
   </div>
 
@@ -144,8 +145,31 @@
     <section>
       <h2>Saved routines</h2>
       <form class="add" id="save-form"><input id="routine-name" maxlength="40" aria-label="Routine name" placeholder="Name this routine"><button>Save</button></form>
-      <ul id="saved"></ul>
+      <ul id="saved" class="saved"></ul>
       <p class="small">Replays drift. The car can't measure how far it has gone.</p>
+    </section>
+  </div>
+
+  <div class="tab" id="tab-music" role="tabpanel" hidden>
+    <section>
+      <div class="grid2"><button id="loop-play" class="primary">Play loop</button><button id="loop-clear">Clear</button></div>
+      <label class="check"><input type="checkbox" id="loop-here"> Play on this computer instead of the car</label>
+      <p class="small" id="music-note"></p>
+    </section>
+    <section>
+      <div id="roll"></div>
+      <p class="small">Click or drag to place notes. Hold a name on the left to play it live. The car plays one note at a time.</p>
+    </section>
+    <section>
+      <label class="row" for="tempo"><span>Tempo</span><output id="tempo-out"></output></label>
+      <input id="tempo" type="range" min="50" max="220" step="5">
+      <div class="grid2 pick"><label>Notes <select id="scale"></select></label><label>Length <select id="loop-steps"><option value="8">8 steps</option><option value="16">16 steps</option></select></label></div>
+      <label class="check"><input type="checkbox" id="join"> Join repeated notes into long ones</label>
+    </section>
+    <section>
+      <h2>Saved loops</h2>
+      <form class="add" id="loop-form"><input id="loop-name" maxlength="40" aria-label="Loop name" placeholder="Name this loop"><button>Save</button></form>
+      <ul id="loops" class="saved"></ul>
     </section>
   </div>
 
@@ -186,6 +210,8 @@
 </aside>
 <script src="moves.js"></script>
 <script src="routines.js"></script>
+<script src="music.js"></script>
 <script src="ui.js"></script>
+<script src="ui-music.js"></script>
 </body>
 </html>

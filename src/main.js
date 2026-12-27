@@ -13,7 +13,7 @@ car.on('state', (s) => {
   if (win && !win.isDestroyed()) win.webContents.send('state', { ...s, practice: !!practice });
 });
 
-for (const name of ['ping', 'sensors']) car.on(name, (v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); });
+for (const name of ['ping', 'sensors', 'step']) car.on(name, (v) => { if (win && !win.isDestroyed()) win.webContents.send(name, v); });
 
 const commands = {
   connect: ({ host, port, speed }) => { car.disconnect(); endPractice(); car.connect(host, port, speed); },
@@ -32,6 +32,8 @@ const commands = {
   servo: (v) => car.setServo(v),
   shoot: () => car.shoot(),
   horn: () => car.horn(),
+  loop: (l) => car.loop(l),
+  note: (n) => car.note(n),
   look: (v) => car.look(v),
   signal: (v) => car.signal(v),
   set: (patch) => car.set(patch),

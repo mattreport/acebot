@@ -11,7 +11,7 @@
 #include "motion.h"
 #include "sounds.h"
 
-const char *VERSION = "2.1";
+const char *VERSION = "2.2";
 const char *AP_NAME = "ESP32-CAR", *AP_PASS = "12345678";   // same as stock
 
 // ---- Pins, ACEBOTT-ESP32-Car-Shield-V2.0
@@ -131,16 +131,53 @@ bool brakeOn = false, edgeOn = false, radarOn = false, catOn = false, autoSignal
 int brakeMm = 250;
 
 // ================================================================ Sound
+// One buzzer, one note at a time. Effects and tunes play over a held note, which
+// plays over your loop. The loop keeps time underneath and carries on afterwards.
 const Note *song = nullptr;
+int songHz = 0;
 uint32_t noteEnd = 0;
 void play(const Note *s) { song = s; noteEnd = 0; }
-void quiet() { song = nullptr; ledcWriteTone(PIN_BUZZER, 0); }
+
+constexpr int LOOP_MAX = 32;
+struct { bool on, join; uint8_t n, step, note[LOOP_MAX]; uint16_t ms; uint32_t at; } tuneLoop;
+uint8_t liveNote = 0;
+uint32_t liveEnd = 0;
+
+int noteHz(uint8_t n) { return n < 48 || n > 96 ? 0 : lround(440 * pow(2, (n - 69) / 12.0)); }   // 0 is a rest
+
+int loopHz(uint32_t now) {
+  while (now - tuneLoop.at >= tuneLoop.ms) {
+    tuneLoop.at += tuneLoop.ms;
+    tuneLoop.step = (tuneLoop.step + 1) % tuneLoop.n;
+    say("L,%d\n", (int)tuneLoop.step);
+  }
+  const uint8_t n = tuneLoop.note[tuneLoop.step], next = tuneLoop.note[(tuneLoop.step + 1) % tuneLoop.n];
+  const bool gap = now - tuneLoop.at >= (uint32_t)tuneLoop.ms - min(25, tuneLoop.ms / 4);   // so repeats sound separate
+  return gap && !(tuneLoop.join && n == next) ? 0 : noteHz(n);
+}
+
 void soundTick(uint32_t now) {
-  if (!song || (noteEnd && (int32_t)(now - noteEnd) < 0)) return;
-  if (!song->ms) { quiet(); return; }
-  ledcWriteTone(PIN_BUZZER, song->hz);
-  noteEnd = (now + song->ms) | 1;
-  song++;
+  static int sounding = 0;
+  if (song && (!noteEnd || (int32_t)(now - noteEnd) >= 0)) {
+    if (!song->ms) song = nullptr;
+    else { songHz = song->hz; noteEnd = (now + song->ms) | 1; song++; }
+  }
+  int hz = tuneLoop.on ? loopHz(now) : 0;
+  if (liveNote && (int32_t)(liveEnd - now) > 0) hz = noteHz(liveNote);
+  if (song) hz = songHz;
+  if (hz != sounding) { sounding = hz; ledcWriteTone(PIN_BUZZER, hz); }
+}
+void quiet() { song = nullptr; tuneLoop.on = false; liveNote = 0; }
+
+// Data: bit 0 play, bit 1 join repeats; step length in ms (2 bytes); then one note per step.
+// A new version of a playing loop slots in without losing its place.
+void onLoop(const Cmd &c) {
+  const int n = c.n - 4, ms = c.at(2) << 8 | c.at(3);
+  if (!(c.at(1) & 1) || n < 1 || n > LOOP_MAX || ms < 60 || ms > 1500) { tuneLoop.on = false; return; }
+  if (!tuneLoop.on) { tuneLoop.step = 0; tuneLoop.at = millis(); say("L,0\n"); }
+  tuneLoop.step %= n;
+  tuneLoop.n = n; tuneLoop.ms = ms; tuneLoop.join = c.at(1) & 2; tuneLoop.on = true;
+  memcpy(tuneLoop.note, c.b + 4, n);
 }
 
 // ================================================================ Head and distance
@@ -498,6 +535,8 @@ void handle(const Cmd &c) {
     case ACT_CAL: halt(); motorsTick(millis(), want); calibrate(c.at(1)); break;
     case ACT_SOUND: play(c.at(1) == 2 ? CHIRP : HORN); break;
     case ACT_HEAD: headHold = constrain(c.at(1), 10, 170); break;
+    case ACT_LOOP: onLoop(c); break;
+    case ACT_NOTE: liveNote = c.at(1); liveEnd = millis() + 3000; break;
     case ACT_SIGNAL: signalMode = c.at(1) & 3; break;
   }
 }

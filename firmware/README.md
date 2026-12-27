@@ -34,7 +34,7 @@ Without a backup, load "App Control" again from ACECode.
 
 ## First checks, wheels off the ground
 
-1. Connect the app. Setup should say "Running acebot 2.1".
+1. Connect the app. Setup should say "Running acebot 2.2".
 2. Try each direction and Stop. The yellow arrows in the app show which way each wheel should turn.
 3. Put a hand in front of the sensor. The distance should follow it.
 4. Hold W and bring your hand within 25 cm. The wheels should stop.

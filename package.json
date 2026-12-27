@@ -1,7 +1,7 @@
 {
   "name": "acebott-driver",
   "productName": "ACEBOTT Driver",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Drive an ACEBOTT ESP32 smart car from your desktop",
   "main": "src/main.js",
   "private": true,

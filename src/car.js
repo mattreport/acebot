@@ -112,7 +112,8 @@ class Car extends EventEmitter {
       const [front, l, m, r, tape, flags] = f.map(Number);
       this.emit('sensors', { front, line: [l, m, r], onTape: [1, 2, 4].map((b) => !!(tape & b)),
         braking: !!(flags & 1), overEdge: !!(flags & 2), tapeReady: !!(flags & 4), edgeReady: !!(flags & 8), edgeOn: !!(flags & 16) });
-    } else if (kind === 'W') this.update({ wifi: { status: f[0], ip: f[1] || null } });
+    } else if (kind === 'L') this.emit('step', Number(f[0]));
+    else if (kind === 'W') this.update({ wifi: { status: f[0], ip: f[1] || null } });
     else if (kind === 'E') this.update({ problem: { code: f[0], at: Date.now() } });
   }
 
@@ -134,6 +135,13 @@ class Car extends EventEmitter {
   }
 
   horn() { this.extra(ACTION.SOUND, 1); }
+  // { notes: [midi or 0, ...], ms, join } to play, or nothing to stop
+  loop(l) {
+    if (!l) return this.extra(ACTION.LOOP, 0);
+    const ms = clamp(l.ms, 60, 1500);
+    this.extra(ACTION.LOOP, l.join ? 3 : 1, ms >> 8, ms & 255, ...l.notes.slice(0, 32).map((n) => clamp(n, 0, 96)));
+  }
+  note(n) { this.extra(ACTION.NOTE, clamp(n, 0, 96)); }
   look(deg) { this.extra(ACTION.HEAD, clamp(deg, 10, 170)); }
   signal(side) { if (!this.state.enhanced) return; this.extra(ACTION.SIGNAL, side & 3); this.update({ signal: side & 3 }); }
 
